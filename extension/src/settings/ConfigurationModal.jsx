@@ -256,10 +256,10 @@ export function ConfigurationModal({ onClose, onComplete, initialConfig = {}, is
                     {deviceInfo.user_code}
                   </div>
                   <div style={{ display: 'flex', gap: 6, justifyContent: 'center' }}>
-                    <button type="button" className="ro-btn ro-btn--secondary" style={{ fontSize: 11, padding: '4px 10px' }} onClick={handleCopyDeviceCode}>
+                    <button type="button" className="ro-btn ro-btn--secondary" style={{ fontSize: 11, padding: '4px 10px', color: '#1f2328', background: '#ffffff', border: '1px solid #d0d7de' }} onClick={handleCopyDeviceCode}>
                       {codeCopied ? 'Copied ✓' : 'Copy Code'}
                     </button>
-                    <button type="button" className="ro-btn ro-btn--primary" style={{ fontSize: 11, padding: '4px 12px' }} onClick={handleOpenGitHubDevicePage}>
+                    <button type="button" className="ro-btn ro-btn--primary" style={{ fontSize: 11, padding: '4px 12px', color: '#ffffff', background: '#0969da', border: '1px solid #0969da' }} onClick={handleOpenGitHubDevicePage}>
                       Step 2: Open GitHub &amp; Paste
                     </button>
                   </div>
