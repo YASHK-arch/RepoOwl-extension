@@ -71,71 +71,79 @@ export function createBadge(issueNumber, status, duplicateIds = []) {
 
 /* ─── Row detection ─────────────────────────────────────────────────── */
 function findRowFromLink(link) {
-  // New GitHub (2024+): LI.ListItem-module__listItem
   let el = link;
-  for (let i = 0; i < 8; i++) {
+  for (let i = 0; i < 10; i++) {
     el = el?.parentElement;
     if (!el) break;
-    if (el.tagName === 'LI' && el.className.includes('ListItem-module__listItem')) {
+    if (
+      (el.tagName === 'LI' && (el.className?.includes('ListItem') || el.className?.includes('IssueRow'))) ||
+      el.getAttribute?.('role') === 'listitem' ||
+      el.getAttribute?.('role') === 'row' ||
+      el.id?.startsWith('issue_')
+    ) {
       return el;
     }
   }
 
-  // Fallback: old GitHub row selectors
   return (
     link.closest('[id^="issue_"]') ??
-    link.closest('li[class*="IssueRow"]') ??
     link.closest('li') ??
+    link.closest('[role="listitem"]') ??
     link.closest('[role="row"]') ??
+    link.parentElement?.parentElement ??
     null
   );
 }
 
 /* ─── Injection targets ─────────────────────────────────────────────── */
 function findLeftTarget(row) {
-  // New GitHub: inside the subtitle timestamp line (e.g. "#4 · YASHK-arch opened 1h ago")
-  const createdAtContainer = row.querySelector('[data-testid="created-at"]');
+  const createdAtContainer =
+    row.querySelector('[data-testid="created-at"]') ??
+    row.querySelector('[class*="Description-module"]') ??
+    row.querySelector('[class*="Metadata-module"]');
   if (createdAtContainer) {
     return { container: createdAtContainer, mode: 'append' };
   }
 
-  // Fallback: Title container
-  const titleContainer = row.querySelector('[data-listview-item-title-container="true"]') ??
-                         row.querySelector('[class*="Title-module__container"]');
+  const titleContainer =
+    row.querySelector('[data-listview-item-title-container="true"]') ??
+    row.querySelector('[class*="Title-module__container"]') ??
+    row.querySelector('h3');
   if (titleContainer) {
-    return { container: titleContainer, mode: 'prepend' };
+    return { container: titleContainer, mode: 'append' };
   }
 
-  // Legacy fallback: before the title link itself
   const titleLink =
     row.querySelector('a[data-testid="issue-pr-title-link"]') ??
-    row.querySelector('a[data-hovercard-type="issue"]');
+    row.querySelector('a[data-hovercard-type="issue"]') ??
+    row.querySelector('a[href*="/issues/"]');
 
   if (titleLink?.parentElement) {
-    return { container: titleLink.parentElement, beforeNode: titleLink, mode: 'before' };
+    return { container: titleLink.parentElement, mode: 'append' };
   }
 
   return null;
 }
 
 function findRightTarget(row) {
-  // New GitHub: MetadataContainer
-  const container = row.querySelector('[class*="MetadataContainer-module__container"]');
+  const container =
+    row.querySelector('[class*="MetadataContainer-module__container"]') ??
+    row.querySelector('[class*="trailingContent"]') ??
+    row.querySelector('[class*="Metadata-module"]');
   if (container) {
-    // Insert exactly between comments and assignees by placing it before the assignees container
     const assignees = container.querySelector('[data-testid="list-row-assignees"]');
     if (assignees) {
       return { container, beforeNode: assignees, mode: 'before' };
     }
     return { container, mode: 'append' };
   }
-  
-  // Legacy fallback
-  return (
+
+  const legacy =
     row.querySelector('[class*="text-right"]') ??
     row.querySelector('[class*="IssueRow-module__meta"]') ??
-    null
-  ) ? { container: row.querySelector('[class*="text-right"]') ?? row.querySelector('[class*="IssueRow-module__meta"]'), mode: 'append' } : null;
+    row.querySelector('[class*="Title-module__container"]') ??
+    row.querySelector('h3');
+  return legacy ? { container: legacy, mode: 'append' } : null;
 }
 
 /* ─── Badge injection ───────────────────────────────────────────────── */
@@ -245,27 +253,39 @@ export function injectBadge(row, issueNumber, insight, onBadgeClick) {
 
 /* ─── Scanner ───────────────────────────────────────────────────────── */
 export function scanIssueLinks(repositoryFullName, insightsCache, onBadgeClick) {
-  // Primary: new GitHub data-testid — works for both issues AND pull requests
   const titleLinks = document.querySelectorAll('a[data-testid="issue-pr-title-link"]');
-
-  // Fallback: old hovercard or href pattern (issues only)
   const fallbackLinks = document.querySelectorAll(
     'a[data-hovercard-type="issue"], a[data-hovercard-type="pull_request"]'
   );
+  // Universal fallback for GitHub's 2025/2026 React Issues list DOM
+  const universalLinks = document.querySelectorAll(
+    `a[href^="/${repositoryFullName}/issues/"], a[href^="https://github.com/${repositoryFullName}/issues/"]`
+  );
 
-  const allLinks = titleLinks.length > 0 ? titleLinks : fallbackLinks;
+  const candidateLinks =
+    titleLinks.length > 0
+      ? titleLinks
+      : fallbackLinks.length > 0
+      ? fallbackLinks
+      : universalLinks;
 
-  for (const link of allLinks) {
+  const seenIssues = new Set();
+  for (const link of candidateLinks) {
     const href = link.getAttribute('href') ?? '';
     if (href.includes('/issues/new') || href.includes('/issues?')) continue;
 
+    // Skip comment-anchor links or sidebar links
+    if (href.includes('#issuecomment-')) continue;
+    if (link.closest('#repoowl-sidebar-card, [role="navigation"], nav, aside')) continue;
+
     const parsed = parseIssueLink(href);
     if (!parsed || parsed.fullName !== repositoryFullName) continue;
+    if (seenIssues.has(parsed.issueNumber)) continue;
 
     const row = findRowFromLink(link);
     if (!row) continue;
+    seenIssues.add(parsed.issueNumber);
 
-    // issueNumber holds either an issue number or a PR number (parseIssueLink returns it the same way)
     const insight = insightsCache.byNumber.get(parsed.issueNumber) ?? null;
     injectBadge(row, parsed.issueNumber, insight, onBadgeClick);
   }
@@ -273,11 +293,7 @@ export function scanIssueLinks(repositoryFullName, insightsCache, onBadgeClick) 
 
 /* ─── Observer ──────────────────────────────────────────────────────── */
 export function observeIssueList(repositoryFullName, insightsCache, onBadgeClick) {
-  const roots = OBSERVER_ROOT_SELECTORS
-    .map((s) => document.querySelector(s))
-    .filter(Boolean);
-
-  const observedRoot = roots[0] ?? document.body;
+  const observedRoot = document.body;
 
   let debounceTimer = null;
 

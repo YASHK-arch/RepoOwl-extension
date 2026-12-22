@@ -12,7 +12,7 @@ import { openInsightsOverlay } from '../overlay/OverlayRoot.jsx';
 import contentCss from './content.css?inline';
 
 const STORAGE_KEY = 'trackedRepositories';
-const DEFAULT_REPO = 'YASHK-arch/RepoOwl-extension';
+const DEFAULT_REPO = 'Turing-agent/RepoOwl-core';
 
 let currentObserver = null;
 
@@ -182,10 +182,22 @@ async function bootstrap() {
 
 bootstrap().catch((err) => console.warn('[RepoOwl] bootstrap error:', err));
 
+let lastBootPath = window.location.pathname;
+const checkSpaNav = () => {
+  if (window.location.pathname !== lastBootPath) {
+    lastBootPath = window.location.pathname;
+    bootstrap().catch((err) => console.warn('[RepoOwl] SPA nav bootstrap error:', err));
+  }
+};
+
 document.addEventListener('turbo:load', () => {
+  lastBootPath = window.location.pathname;
   bootstrap().catch((err) => console.warn('[RepoOwl] turbo:load bootstrap error:', err));
 });
 
 document.addEventListener('pjax:end', () => {
+  lastBootPath = window.location.pathname;
   bootstrap().catch((err) => console.warn('[RepoOwl] pjax:end bootstrap error:', err));
 });
+
+setInterval(checkSpaNav, 600);

@@ -11,8 +11,11 @@ const TITLE_SELECTORS = [
   '.gh-header-title .js-issue-title',
   'h1 .js-issue-title',
   '[data-testid="issue-title"]',
+  '[data-component="TitleArea"] h1',
+  'h1[class*="IssueViewer"]',
   '.js-issue-title',
   '.gh-header-title',
+  'main h1',
 ];
 
 function findDetailInjectionTarget() {
