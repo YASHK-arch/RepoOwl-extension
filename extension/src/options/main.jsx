@@ -6,6 +6,7 @@ import { PromptSettings } from '../settings/PromptSettings.jsx';
 import { AboutPanel } from '../settings/AboutPanel.jsx';
 import { TrackedRepos } from '../settings/TrackedRepos.jsx';
 import { AutoTriagePanel } from '../settings/AutoTriagePanel.jsx';
+import { PluginsPanel } from '../settings/PluginsPanel.jsx';
 import { ConfigurationModal } from '../settings/ConfigurationModal.jsx';
 import './styles.css';
 
@@ -14,8 +15,13 @@ const REPO_URL = 'https://github.com/YASHK-arch/RepoOwl-extension';
 const NAV_ITEMS = [
   {
     id: 'model',
-    title: 'Model Config',
-    sub: 'Connect a provider, authorise its origin, and choose the model.',
+    title: 'GitHub Auth',
+    sub: 'Connect GitHub (zero-DB, no Supabase) and org secrets.',
+  },
+  {
+    id: 'plugins',
+    title: 'Plugins & Skills',
+    sub: 'Activate Turing-agent, dedup, skills, or copy the CLI setup command.',
   },
   {
     id: 'prompt',
@@ -110,12 +116,12 @@ function OptionsApp() {
           </p>
           <div className="ro-sidebar__pills">
             <div className="ro-sidebar__pill">
-              <span className="ro-sidebar__pill-label">Provider</span>
-              <span className="ro-sidebar__pill-value">Groq</span>
+              <span className="ro-sidebar__pill-label">Storage</span>
+              <span className="ro-sidebar__pill-value">Zero-DB</span>
             </div>
             <div className="ro-sidebar__pill">
-              <span className="ro-sidebar__pill-label">Language</span>
-              <span className="ro-sidebar__pill-value">auto</span>
+              <span className="ro-sidebar__pill-label">Plugins</span>
+              <span className="ro-sidebar__pill-value">dedup · turing</span>
             </div>
           </div>
         </div>
@@ -154,6 +160,7 @@ function OptionsApp() {
       {/* ── Main content ── */}
       <main className="ro-main">
         {activeTab === 'model' && <ModelConfig />}
+        {activeTab === 'plugins' && <PluginsPanel />}
         {activeTab === 'prompt' && <PromptSettings />}
         {activeTab === 'repos' && <TrackedRepos />}
         {activeTab === 'triage' && <AutoTriagePanel />}

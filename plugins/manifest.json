@@ -1,0 +1,67 @@
+{
+  "schema_version": "1.0",
+  "core": {
+    "name": "RepoOwl",
+    "storage": "github-comments",
+    "comment_marker": "<!-- repoowl-analysis -->",
+    "extension_mode": "read-only"
+  },
+  "skills": [
+    {
+      "id": "codebase-awareness",
+      "path": ".agents/skills/codebase-awareness/SKILL.md",
+      "runner": ".github/scripts/codebase-awareness.js",
+      "purpose": "Maps issue symptoms to affected files, components, and root-cause hypotheses outside batch deduplication to avoid token bloat."
+    }
+  ],
+  "plugins": [
+    {
+      "id": "action-genai-issue-dedup",
+      "type": "github-action",
+      "path": "plugins/action-genai-issue-dedup",
+      "upstream": "https://github.com/pelikhan/action-genai-issue-dedup.git",
+      "enabled": true,
+      "triggers": ["issues.opened", "issues.edited", "workflow_dispatch"],
+      "workflow": ".github/workflows/issue-analyze.yml",
+      "capabilities": [
+        "zero-db-duplicate-detection",
+        "auto-label-prefilter",
+        "chunked-token-budgeting",
+        "small-screener-large-confirmer"
+      ],
+      "contract": {
+        "outputs": ["duplicates"],
+        "post_step": ".github/scripts/publish-issue-analysis.js"
+      }
+    },
+    {
+      "id": "turing-agent",
+      "type": "external-service",
+      "path": "plugins/Turing-agent",
+      "upstream": "https://github.com/Turing-agent/Turing-agent.git",
+      "enabled": true,
+      "independent": true,
+      "triggers": ["discussion.created", "discussion_comment.created", "workflow_dispatch"],
+      "workflow": ".github/workflows/turing-plugin.yml",
+      "capabilities": [
+        "jira-integration",
+        "discussion-triage",
+        "tinyfish-live-bug-reproduction",
+        "automated-pr-resolution"
+      ],
+      "delegates_to_core": [
+        "duplicate-detection",
+        "cross-issue-context"
+      ],
+      "config_env": [
+        "TURING_BACKEND_URL",
+        "TURING_WEBHOOK_SECRET"
+      ],
+      "contract": {
+        "comment_marker": "<!-- turing-bot -->",
+        "reads_core_marker": "<!-- repoowl-analysis -->",
+        "notes": "Standalone WIP plugin tracked in this monorepo (upstream .git detached). Delegates duplicate detection and cross-issue context to RepoOwl Core via tasks/repoowl_bridge.py."
+      }
+    }
+  ]
+}

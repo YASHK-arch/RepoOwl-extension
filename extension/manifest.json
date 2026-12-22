@@ -13,7 +13,7 @@
   ],
   "host_permissions": [
     "https://github.com/*",
-    "https://*.supabase.co/*"
+    "https://api.github.com/*"
   ],
   "icons": {
     "16": "icons/logo16.png",

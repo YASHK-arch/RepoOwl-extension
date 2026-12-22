@@ -229,7 +229,50 @@ export function InsightsOverlay({
                 <h3>Duplicate Trace</h3>
               </div>
               <div className="repoowl-overlay-explanation">
-                This issue has been flagged as a duplicate by RepoOwl AI. See the Technical Summary above for the specific matching issue reference.
+                {Array.isArray(insight.duplicate_of) && insight.duplicate_of.length > 0 ? (
+                  <>
+                    Possible duplicate of{' '}
+                    {insight.duplicate_of.map((n, i) => (
+                      <span key={n}>
+                        {i > 0 ? ', ' : ''}
+                        <a
+                          href={`https://github.com/${repositoryFullName}/issues/${n}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="ro-issue-chip"
+                        >
+                          #{n}
+                        </a>
+                      </span>
+                    ))}
+                    .
+                  </>
+                ) : (
+                  'This issue has been flagged as a duplicate by RepoOwl plugins. See the Technical Summary above for details.'
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Related issues */}
+          {!loading && !error && Array.isArray(insight?.related_issues) && insight.related_issues.length > 0 && (
+            <div className="repoowl-overlay-section">
+              <div className="repoowl-overlay-section-header">
+                <span className="repoowl-overlay-section-icon">🧭</span>
+                <h3>Related Issues</h3>
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                {insight.related_issues.map((n) => (
+                  <a
+                    key={n}
+                    href={`https://github.com/${repositoryFullName}/issues/${n}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="ro-issue-chip"
+                  >
+                    #{n}
+                  </a>
+                ))}
               </div>
             </div>
           )}
@@ -250,7 +293,7 @@ export function InsightsOverlay({
         {/* Footer */}
         <footer className="repoowl-overlay-footer">
           <span className="repoowl-overlay-footer-brand">
-            Powered by RepoOwl · Groq LLaMA 3.3
+            Powered by RepoOwl · Zero-DB Plugin Pipeline
           </span>
           <a
             href={REPO_URL}

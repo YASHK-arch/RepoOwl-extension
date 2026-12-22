@@ -1,16 +1,23 @@
-name: RepoOwl Issue Analyzer
+name: RepoOwl Issue Analyzer (Plugin Pipeline)
 
 on:
   issues:
-    types: [opened]
-  schedule:
-    # Sweep for any missed issues every 6 hours
-    - cron: '0 */6 * * *'
+    types: [opened, edited]
   workflow_dispatch:
+    inputs:
+      issue_number:
+        description: 'Issue number to analyze'
+        required: true
+        type: number
 
 permissions:
+  models: read
   issues: write
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.inputs.issue_number || github.event.issue.number }}
+  cancel-in-progress: true
 
 jobs:
   analyze-issue:
@@ -18,7 +25,7 @@ jobs:
 
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@v4
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
 
@@ -27,13 +34,36 @@ jobs:
         with:
           node-version: '20'
 
-      - name: Run RepoOwl Issue Analysis
+      # Plugin 1: pelikhan/action-genai-issue-dedup (zero-DB, GitHub Models)
+      # Falls back gracefully to the stateless 2-pass Groq runner below if
+      # GitHub Models or local plugin directory is unavailable.
+      - name: Run issue-dedup plugin
+        id: dedup_plugin
+        if: hashFiles('plugins/action-genai-issue-dedup/action.yml') != ''
+        continue-on-error: true
+        uses: ./plugins/action-genai-issue-dedup
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          github_issue: ${{ github.event.inputs.issue_number || github.event.issue.number }}
+          count: 100
+          state: open
+          labels: auto
+          max_duplicates: 3
+          tokens_per_issue: 1000
+          confirm_duplicates: true
+          label_as_duplicate: false
+
+      # Core publisher + Codebase Awareness Skill (.agents/skills/codebase-awareness)
+      # Posts one canonical <!-- repoowl-analysis --> comment read by the extension.
+      - name: Enrich with codebase-awareness skill & publish verdict
         env:
-          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           REPOSITORY: ${{ github.repository }}
-          # Only set on issues.opened - empty string on schedule/dispatch
-          ISSUE_NUMBER: ${{ github.event.issue.number }}
-        run: node .github/scripts/analyze-issue.js
+          ISSUE_NUMBER: ${{ github.event.inputs.issue_number || github.event.issue.number }}
+          PLUGIN_DEDUP_OK: ${{ steps.dedup_plugin.outcome == 'success' }}
+          PLUGIN_DEDUP_TEXT: ${{ steps.dedup_plugin.outputs.text }}
+          MAX_ISSUES: '100'
+          MAX_DUPLICATES: '3'
+          ISSUE_STATE: 'open'
+        run: node .github/scripts/publish-issue-analysis.js

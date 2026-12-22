@@ -5,7 +5,10 @@ const pairs = [
   ['WORKFLOW_YAML_B64', '../.github/workflows/repoowl-analyze.yml'],
   ['SCRIPT_JS_B64', '../.github/scripts/analyze-pr.js'],
   ['ISSUE_WORKFLOW_YAML_B64', '../.github/workflows/issue-analyze.yml'],
-  ['ISSUE_SCRIPT_JS_B64', '../.github/scripts/analyze-issue.js'],
+  ['PUBLISH_SCRIPT_JS_B64', '../.github/scripts/publish-issue-analysis.js'],
+  ['CODEBASE_AWARENESS_JS_B64', '../.github/scripts/codebase-awareness.js'],
+  ['CODEBASE_AWARENESS_SKILL_B64', '../.agents/skills/codebase-awareness/SKILL.md'],
+  ['TURING_WORKFLOW_YAML_B64', '../.github/workflows/turing-plugin.yml'],
   ['WELCOME_WORKFLOW_YAML_B64', '../.github/workflows/welcome.yml'],
   ['ISSUE_ASSIGNMENT_WORKFLOW_YAML_B64', '../.github/workflows/issue-assignment.yml'],
   ['AUTO_LABEL_WORKFLOW_YAML_B64', '../.github/workflows/auto-label.yml'],
@@ -28,4 +31,4 @@ for (const [constName, relPath] of pairs) {
 }
 
 fs.writeFileSync(installerPath, installerContent);
-console.log('Successfully updated githubInstaller.js with the latest base64 encoded scripts.');
+console.log('Successfully updated githubInstaller.js with latest base64 plugin workflows & scripts.');

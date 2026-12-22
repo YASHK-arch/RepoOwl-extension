@@ -1,0 +1,98 @@
+name: Turing Agent Plugin Bridge
+
+# Connects the standalone plugins/Turing-agent service (Discussions triage,
+# Jira integration, TinyFish live bug reproduction, automated PR resolution)
+# to the core repository via opt-in webhook dispatch.
+#
+# Configure repository variable/secret TURING_BACKEND_URL (e.g. Render URL)
+# to enable forwarding. If unset, this workflow safely no-ops.
+
+on:
+  discussion:
+    types: [created]
+  discussion_comment:
+    types: [created]
+  workflow_dispatch:
+    inputs:
+      event_type:
+        description: 'Manual event to send (triage-discussion | health)'
+        required: false
+        default: 'health'
+        type: string
+
+permissions:
+  contents: read
+  issues: write
+  discussions: write
+
+jobs:
+  forward-to-turing:
+    runs-on: ubuntu-latest
+    env:
+      TURING_BACKEND_URL: ${{ vars.TURING_BACKEND_URL || secrets.TURING_BACKEND_URL }}
+      TURING_WEBHOOK_SECRET: ${{ secrets.TURING_WEBHOOK_SECRET }}
+
+    steps:
+      - name: Skip if Turing plugin backend is not configured
+        if: env.TURING_BACKEND_URL == ''
+        run: echo "TURING_BACKEND_URL is not set — Turing-agent plugin bridge skipped."
+
+      - name: Forward discussion event to Turing-agent plugin
+        if: env.TURING_BACKEND_URL != '' && github.event_name == 'discussion'
+        env:
+          DISC_TITLE: ${{ github.event.discussion.title }}
+          DISC_BODY: ${{ github.event.discussion.body }}
+          DISC_URL: ${{ github.event.discussion.html_url }}
+          DISC_AUTHOR: ${{ github.event.discussion.user.login }}
+          DISC_NUMBER: ${{ github.event.discussion.number }}
+          REPO_FULL_NAME: ${{ github.repository }}
+        run: |
+          BASE_URL="${TURING_BACKEND_URL%/}"
+          PAYLOAD=$(jq -n \
+            --arg title "$DISC_TITLE" \
+            --arg body "$DISC_BODY" \
+            --arg url "$DISC_URL" \
+            --arg author "$DISC_AUTHOR" \
+            --arg repo "$REPO_FULL_NAME" \
+            --argjson number "$DISC_NUMBER" \
+            '{discussion_title: $title, discussion_body: $body, discussion_number: $number, discussion_url: $url, author: $author, repository: $repo}')
+          curl -sfS -X POST "${BASE_URL}/triage-discussion" \
+            -H "Content-Type: application/json" \
+            -H "X-Turing-Secret: ${TURING_WEBHOOK_SECRET}" \
+            -d "$PAYLOAD"
+
+      - name: Forward discussion comment to Turing-agent plugin
+        if: env.TURING_BACKEND_URL != '' && github.event_name == 'discussion_comment' && github.event.sender.type != 'Bot'
+        env:
+          DISC_TITLE: ${{ github.event.discussion.title }}
+          DISC_BODY: ${{ github.event.discussion.body }}
+          DISC_URL: ${{ github.event.discussion.html_url }}
+          DISC_NODE_ID: ${{ github.event.discussion.node_id }}
+          DISC_NUMBER: ${{ github.event.discussion.number }}
+          COMMENT_BODY: ${{ github.event.comment.body }}
+          COMMENT_AUTHOR: ${{ github.event.comment.user.login }}
+          COMMENT_NODE_ID: ${{ github.event.comment.node_id }}
+          REPO_FULL_NAME: ${{ github.repository }}
+        run: |
+          BASE_URL="${TURING_BACKEND_URL%/}"
+          PAYLOAD=$(jq -n \
+            --arg dtitle "$DISC_TITLE" \
+            --arg dbody "$DISC_BODY" \
+            --arg cbody "$COMMENT_BODY" \
+            --arg cauthor "$COMMENT_AUTHOR" \
+            --arg durl "$DISC_URL" \
+            --arg did "$DISC_NODE_ID" \
+            --arg cid "$COMMENT_NODE_ID" \
+            --arg repo "$REPO_FULL_NAME" \
+            --argjson dnumber "$DISC_NUMBER" \
+            '{discussion_title: $dtitle, discussion_body: $dbody, comment_body: $cbody, comment_author: $cauthor, discussion_number: $dnumber, discussion_url: $durl, discussion_id: $did, comment_id: $cid, repository: $repo}')
+          curl -sfS -X POST "${BASE_URL}/chat-turing" \
+            -H "Content-Type: application/json" \
+            -H "X-Turing-Secret: ${TURING_WEBHOOK_SECRET}" \
+            -d "$PAYLOAD"
+
+      - name: Health check (manual dispatch)
+        if: env.TURING_BACKEND_URL != '' && github.event_name == 'workflow_dispatch'
+        run: |
+          BASE_URL="${TURING_BACKEND_URL%/}"
+          curl -sfS "${BASE_URL}/health" || curl -sfS "${BASE_URL}/"

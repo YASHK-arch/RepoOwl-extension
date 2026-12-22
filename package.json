@@ -1,6 +1,9 @@
 {
   "name": "repoowl-extension",
   "private": true,
+  "bin": {
+    "repoowl-setup": "./scripts/setup-repo.mjs"
+  },
   "workspaces": [
     "shared",
     "worker",
@@ -8,9 +11,7 @@
   ],
   "scripts": {
     "start:worker": "npm run start --workspace=@repoowl/worker",
-    "build:extension": "npm run build --workspace=@repoowl/extension"
-  },
-  "devDependencies": {
-    "supabase": "^2.115.0"
+    "build:extension": "npm run build --workspace=@repoowl/extension",
+    "setup:repo": "node scripts/setup-repo.mjs"
   }
 }

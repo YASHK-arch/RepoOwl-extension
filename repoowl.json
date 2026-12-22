@@ -1,4 +1,21 @@
 {
-  "supabaseUrl": "https://sibuxeelgnsosfwraywn.supabase.co",
-  "supabaseAnonKey": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InNpYnV4ZWVsZ25zb3Nmd3JheXduIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODY1NDUxNzYsImV4cCI6MjEwMjEyMTE3Nn0.Bj7Y3RYoBo2fxy86lUdALF38L3OQX4ypJ2gQKBOTdh0"
+  "schema_version": "1.0",
+  "mode": "zero-db-plugins",
+  "plugins": {
+    "issue_dedup": {
+      "enabled": true,
+      "path": "plugins/action-genai-issue-dedup",
+      "max_issues": 100,
+      "state": "open",
+      "labels": "auto"
+    },
+    "turing_agent": {
+      "enabled": true,
+      "path": "plugins/Turing-agent",
+      "independent": true
+    }
+  },
+  "skills": [
+    "codebase-awareness"
+  ]
 }

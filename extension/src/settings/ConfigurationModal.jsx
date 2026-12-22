@@ -1,349 +1,303 @@
-import { useState } from 'react';
-import { launchGitHubOAuth, launchSupabaseOAuth, finalizeSupabaseProject } from '../lib/oauth.js';
+import { useState, useEffect } from 'react';
+import {
+  hasDeviceFlowConfig,
+  startGitHubDeviceFlow,
+  pollGitHubDeviceToken,
+  fetchGitHubUser,
+  fetchUserRepos,
+} from '../lib/githubAuth.js';
 import './ConfigurationModal.css';
 
-function GitHubIcon() {
-  return (
-    <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-      <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z" />
-    </svg>
-  );
-}
+const STORAGE_KEY = 'repoOwlConfig';
+const TRACKED_KEY = 'trackedRepositories';
+const CLI_CMD = 'npm run setup:repo';
+const CLI_CMD_TURING = 'npm run setup:repo -- --with-turing';
 
-// ── Step metadata ────────────────────────────────────────────────────────────
-const STEPS = [
-  {
-    id: 1,
-    label: 'GitHub',
-    icon: (
-      <svg viewBox="0 0 16 16" fill="currentColor" width="18" height="18" aria-hidden="true">
-        <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z" />
-      </svg>
-    ),
-  },
-  {
-    id: 2,
-    label: 'Supabase',
-    icon: (
-      <svg viewBox="0 0 24 24" fill="currentColor" width="18" height="18" aria-hidden="true">
-        <path d="M11.9 1.036c-.015-.986-1.26-1.41-1.874-.637L.764 12.05C-.36 13.49.601 15.5 2.418 15.5h8.682l.8 7.464c.015.985 1.26 1.41 1.874.637l9.262-11.653c1.125-1.438.163-3.448-1.654-3.448h-8.682l-.8-7.464z"/>
-      </svg>
-    ),
-  },
-  {
-    id: 3,
-    label: 'Groq AI',
-    icon: (
-      <svg viewBox="0 0 24 24" fill="currentColor" width="18" height="18" aria-hidden="true">
-        <path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm1 14.93V15a1 1 0 0 0-2 0v1.93A8 8 0 0 1 4.07 11H6a1 1 0 0 0 0-2H4.07A8 8 0 0 1 11 4.07V6a1 1 0 0 0 2 0V4.07A8 8 0 0 1 19.93 11H18a1 1 0 0 0 0 2h1.93A8 8 0 0 1 13 16.93z"/>
-      </svg>
-    ),
-  },
-];
-
-export function ConfigurationModal({ onClose, onComplete, initialConfig, isSetupWindow = false }) {
-  // step: 1=GitHub, 2=Supabase, 3=Groq, 4=Success
-  const [step, setStep] = useState(() => {
-    if (!initialConfig?.githubToken) return 1;
-    if (!initialConfig?.supabaseUrl) return 2;
-    if (!initialConfig?.groqApiKey) return 3;
-    return 4;
+export function ConfigurationModal({ onClose, onComplete, initialConfig = {}, isSetupWindow = false }) {
+  const [step, setStep] = useState(initialConfig.githubToken ? 2 : 1);
+  const [config, setConfig] = useState({
+    githubToken: '',
+    githubLogin: '',
+    groqApiKey: '',
+    turingEnabled: false,
+    turingBackendUrl: '',
+    ...initialConfig,
   });
+  const [repos, setRepos] = useState([]);
+  const [selectedRepo, setSelectedRepo] = useState('');
+  const [deviceInfo, setDeviceInfo] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  
-  // Local config state for the modal
-  const [modalConfig, setModalConfig] = useState(initialConfig);
-  
-  // Project picker state
-  const [projectPickerState, setProjectPickerState] = useState(null); // { accessToken, projects }
+  const [statusMsg, setStatusMsg] = useState('');
+  const [copied, setCopied] = useState(false);
 
-  const persistConfig = async (partial) => {
-    const merged = { ...modalConfig, ...partial };
-    setModalConfig(merged);
-    if (typeof chrome !== 'undefined' && chrome.storage) {
-      await chrome.storage.local.set({ repoOwlConfig: merged });
+  useEffect(() => {
+    if (step === 2 && config.githubToken) {
+      fetchUserRepos(config.githubToken)
+        .then((list) => {
+          setRepos(list);
+          if (list.length > 0 && !selectedRepo) setSelectedRepo(list[0].full_name);
+        })
+        .catch(() => {});
     }
-    return merged;
+  }, [step, config.githubToken, selectedRepo]);
+
+  const persist = async (next) => {
+    setConfig(next);
+    if (typeof chrome !== 'undefined' && chrome.storage?.local) {
+      await chrome.storage.local.set({ [STORAGE_KEY]: next });
+    }
   };
 
-  const handleConnectGitHub = async () => {
+  const handleDeviceLogin = async () => {
     setLoading(true);
     setError('');
     try {
-      const { githubToken, githubLogin, avatarUrl } = await launchGitHubOAuth();
-      await persistConfig({ githubToken, githubLogin, githubAvatarUrl: avatarUrl });
+      const info = await startGitHubDeviceFlow();
+      setDeviceInfo(info);
+      window.open(info.verification_uri, '_blank', 'noopener,noreferrer');
+      const token = await pollGitHubDeviceToken(info.device_code, info.interval, info.expires_in);
+      const user = await fetchGitHubUser(token);
+      await persist({ ...config, githubToken: token, githubLogin: user.login });
+      setDeviceInfo(null);
       setStep(2);
     } catch (err) {
-      setError(`GitHub OAuth failed: ${err.message}`);
+      setError(err.message);
+      setDeviceInfo(null);
     } finally {
       setLoading(false);
     }
   };
 
-  const handleConnectSupabase = async () => {
-    setLoading(true);
-    setError('');
-    try {
-      const { accessToken, projects } = await launchSupabaseOAuth();
-      if (projects.length === 0) {
-        throw new Error('No Supabase projects found in your account.');
-      }
-      if (projects.length === 1) {
-        await handleProjectSelected({ accessToken, project: projects[0] });
-      } else {
-        setProjectPickerState({ accessToken, projects });
-        setLoading(false); // Wait for user to pick
-      }
-    } catch (err) {
-      setError(`Supabase OAuth failed: ${err.message}`);
-      setLoading(false);
-    }
-  };
-
-  const handleProjectSelected = async ({ accessToken, project }) => {
-    setProjectPickerState(null);
-    setLoading(true);
-    setError('');
-    try {
-      const { supabaseUrl, supabaseAnonKey } = await finalizeSupabaseProject(accessToken, project.id);
-      await persistConfig({ supabaseUrl, supabaseAnonKey, supabasePAT: '' });
-      setStep(3);
-    } catch (err) {
-      setError(`Provisioning failed: ${err.message}`);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleSaveGroq = async () => {
-    if (!modalConfig.groqApiKey?.trim()) {
-      setError('Groq API Key is required.');
+  const handlePatContinue = async () => {
+    const token = config.githubToken.trim();
+    if (!token) {
+      setError('Enter a GitHub PAT (with repo & workflow scopes) or skip for public read-only viewing.');
       return;
     }
     setLoading(true);
     setError('');
     try {
-      const finalConfig = await persistConfig({});
-      // Show the success screen
-      setStep(4);
-      // Auto-close after 2.5 s and pass the config upward
-      setTimeout(() => {
-        onComplete(finalConfig);
-      }, 2500);
+      const user = await fetchGitHubUser(token);
+      await persist({ ...config, githubToken: token, githubLogin: user.login });
+      setStep(2);
     } catch (err) {
-      setError(`Save failed: ${err.message}`);
+      setError(err.message);
+    } finally {
       setLoading(false);
     }
   };
 
-  // Derive visual step index (1-3) for the stepper; step 4 means all done
-  const visualStep = Math.min(step, 3);
+  const handleCopyCmd = async () => {
+    const cmd = config.turingEnabled ? CLI_CMD_TURING : CLI_CMD;
+    try {
+      await navigator.clipboard.writeText(cmd);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleAuthorizeAndSetup = async () => {
+    setLoading(true);
+    setError('');
+    setStatusMsg('Saving configuration…');
+    try {
+      await persist(config);
+
+      if (selectedRepo && typeof chrome !== 'undefined' && chrome.storage?.local) {
+        const res = await new Promise((r) => chrome.storage.local.get([TRACKED_KEY], r));
+        const current = Array.isArray(res[TRACKED_KEY]) ? res[TRACKED_KEY] : [];
+        if (!current.includes(selectedRepo)) {
+          await chrome.storage.local.set({ [TRACKED_KEY]: [selectedRepo, ...current] });
+        }
+      }
+
+      if (selectedRepo && config.githubToken && typeof chrome !== 'undefined' && chrome.runtime) {
+        setStatusMsg(`Installing zero-DB workflows & skills into ${selectedRepo}…`);
+        await new Promise((resolve, reject) => {
+          chrome.runtime.sendMessage(
+            {
+              action: 'initialize_repoowl_pr',
+              repoName: selectedRepo,
+              githubPat: config.githubToken,
+              groqApiKey: config.groqApiKey || '',
+              turingEnabled: Boolean(config.turingEnabled),
+              turingBackendUrl: config.turingBackendUrl || '',
+            },
+            (response) => {
+              if (chrome.runtime.lastError) return reject(new Error(chrome.runtime.lastError.message));
+              if (response?.success) return resolve(response);
+              reject(new Error(response?.error || 'Workflow setup failed.'));
+            }
+          );
+        });
+      }
+
+      setStatusMsg('✅ Ready! Zero-DB plugins & skills configured.');
+      setTimeout(() => onComplete?.(config), 900);
+    } catch (err) {
+      setError(err.message);
+      setStatusMsg('');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   return (
     <div className="ro-modal-overlay">
       <div className="ro-modal-card">
         <div className="ro-modal-header">
           <h2 className="ro-modal-title">
-            {step === 4 ? 'Setup Complete' : 'Initial Setup'}
+            {step === 1 ? 'Connect GitHub' : 'Set Up Agent & Plugins'}
           </h2>
-          {step !== 4 && !isSetupWindow && (
+          {!isSetupWindow && (
             <button className="ro-modal-close" onClick={onClose} aria-label="Close">✕</button>
           )}
         </div>
 
-        {/* ── Stepper ───────────────────────────────────────────── */}
-        {step !== 4 && (
-          <div className="ro-stepper">
-            {STEPS.map((s, idx) => {
-              const isCompleted = visualStep > s.id;
-              const isActive = visualStep === s.id;
-              return (
-                <div key={s.id} className="ro-stepper-item">
-                  <div
-                    className={`ro-step-bubble ${isCompleted ? 'completed' : isActive ? 'active' : ''}`}
-                    aria-label={`Step ${s.id}: ${s.label}`}
-                  >
-                    {isCompleted ? (
-                      // Checkmark for completed steps
-                      <svg viewBox="0 0 12 12" fill="currentColor" width="12" height="12" aria-hidden="true">
-                        <path d="M1 6l3.5 3.5L11 2" stroke="currentColor" strokeWidth="1.8" fill="none" strokeLinecap="round" strokeLinejoin="round"/>
-                      </svg>
-                    ) : (
-                      s.icon
-                    )}
-                  </div>
-                  <span className={`ro-step-label ${isActive ? 'active' : isCompleted ? 'completed' : ''}`}>
-                    {s.label}
-                  </span>
-                  {idx < STEPS.length - 1 && (
-                    <div className={`ro-step-connector ${isCompleted ? 'completed' : ''}`} />
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-
         <div className="ro-modal-content">
-          {/* ── Error banner ─────────────────────────────────────── */}
-          {error && (
-            <div className="ro-modal-error">
-              <svg viewBox="0 0 16 16" fill="currentColor" width="13" height="13" style={{ flexShrink: 0, marginTop: '1px' }} aria-hidden="true">
-                <path d="M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1zm-.75 4a.75.75 0 0 1 1.5 0v3.25a.75.75 0 0 1-1.5 0V5zm.75 6.5a1 1 0 1 1 0-2 1 1 0 0 1 0 2z"/>
-              </svg>
-              {error}
+          {error && <div className="ro-modal-error">{error}</div>}
+          {statusMsg && (
+            <div style={{ padding: '8px 10px', borderRadius: 6, background: '#dafbe1', color: '#1a7f37', fontSize: 12, marginBottom: 10 }}>
+              {statusMsg}
             </div>
           )}
 
-          {/* ── Step 1: GitHub ───────────────────────────────────── */}
           {step === 1 && (
             <div className="ro-step-content">
-              <div className="ro-step-hero">
-                <div className="ro-step-hero-icon" style={{ background: '#24292f' }}>
-                  <svg viewBox="0 0 16 16" fill="white" width="22" height="22" aria-hidden="true">
-                    <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z" />
-                  </svg>
-                </div>
-                <div>
-                  <h3 className="ro-step-title">Connect GitHub</h3>
-                  <p className="ro-modal-text">
-                    Authorise RepoOwl to read issues and PRs via GitHub OAuth. No write access is requested.
-                  </p>
-                </div>
-              </div>
-              <div className="ro-modal-actions">
-                <button className="ro-btn ro-btn--primary" onClick={handleConnectGitHub} disabled={loading}>
-                  {loading ? (
-                    <><span className="ro-spinner" />Connecting…</>
-                  ) : (
-                    <><GitHubIcon />Connect GitHub</>
-                  )}
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* ── Step 2: Supabase project selector ────────────────── */}
-          {step === 2 && !projectPickerState && (
-            <div className="ro-step-content">
-              <div className="ro-step-hero">
-                <div className="ro-step-hero-icon" style={{ background: '#1c1c1c' }}>
-                  <svg viewBox="0 0 24 24" fill="#3ecf8e" width="22" height="22" aria-hidden="true">
-                    <path d="M11.9 1.036c-.015-.986-1.26-1.41-1.874-.637L.764 12.05C-.36 13.49.601 15.5 2.418 15.5h8.682l.8 7.464c.015.985 1.26 1.41 1.874.637l9.262-11.653c1.125-1.438.163-3.448-1.654-3.448h-8.682l-.8-7.464z"/>
-                  </svg>
-                </div>
-                <div>
-                  <h3 className="ro-step-title">Connect Supabase</h3>
-                  <p className="ro-modal-text">
-                    Link your Supabase project to store analysis data. The database schema is initialised automatically.
-                  </p>
-                </div>
-              </div>
-              <div className="ro-modal-actions">
-                <button className="ro-btn ro-btn--primary" onClick={handleConnectSupabase} disabled={loading}>
-                  {loading ? (
-                    <><span className="ro-spinner" />Connecting…</>
-                  ) : (
-                    <>
-                      <svg viewBox="0 0 24 24" fill="currentColor" width="14" height="14" aria-hidden="true">
-                        <path d="M11.9 1.036c-.015-.986-1.26-1.41-1.874-.637L.764 12.05C-.36 13.49.601 15.5 2.418 15.5h8.682l.8 7.464c.015.985 1.26 1.41 1.874.637l9.262-11.653c1.125-1.438.163-3.448-1.654-3.448h-8.682l-.8-7.464z"/>
-                      </svg>
-                      Connect Supabase
-                    </>
-                  )}
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* ── Step 2: Project picker ────────────────────────────── */}
-          {step === 2 && projectPickerState && (
-            <div className="ro-step-content" style={{ gap: '8px' }}>
-              <p className="ro-modal-text">Select a Supabase project to initialise:</p>
-              <div className="ro-project-list">
-                {projectPickerState.projects.map(p => (
-                  <button
-                    key={p.id}
-                    onClick={() => handleProjectSelected({ accessToken: projectPickerState.accessToken, project: p })}
-                    className="ro-project-item"
-                  >
-                    <span className="ro-project-name">{p.name}</span>
-                    <span className="ro-project-id">{p.id}</span>
-                  </button>
-                ))}
-              </div>
-              <button className="ro-btn ro-btn--ghost" onClick={() => setProjectPickerState(null)}>Cancel</button>
-            </div>
-          )}
-
-          {/* ── Step 3: Groq ─────────────────────────────────────── */}
-          {step === 3 && (
-            <div className="ro-step-content">
-              <div className="ro-step-hero">
-                <div className="ro-step-hero-icon" style={{ background: '#f55036' }}>
-                  <svg viewBox="0 0 24 24" fill="white" width="22" height="22" aria-hidden="true">
-                    <path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm1 14.93V15a1 1 0 0 0-2 0v1.93A8 8 0 0 1 4.07 11H6a1 1 0 0 0 0-2H4.07A8 8 0 0 1 11 4.07V6a1 1 0 0 0 2 0V4.07A8 8 0 0 1 19.93 11H18a1 1 0 0 0 0 2h1.93A8 8 0 0 1 13 16.93z"/>
-                  </svg>
-                </div>
-                <div>
-                  <h3 className="ro-step-title">Add Groq API Key</h3>
-                  <p className="ro-modal-text">
-                    Enter your Groq API key to enable AI-powered issue analysis. Get a free key at{' '}
-                    <a
-                      href="https://console.groq.com"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="ro-link"
-                    >
-                      console.groq.com
-                    </a>.
-                  </p>
-                </div>
-              </div>
-              <input
-                type="password"
-                placeholder="gsk_…"
-                className="ro-input"
-                value={modalConfig.groqApiKey || ''}
-                onChange={e => setModalConfig({ ...modalConfig, groqApiKey: e.target.value })}
-                onKeyDown={e => { if (e.key === 'Enter') handleSaveGroq(); }}
-              />
-              <div className="ro-modal-actions">
-                <button className="ro-btn ro-btn--primary" onClick={handleSaveGroq} disabled={loading}>
-                  {loading ? (
-                    <><span className="ro-spinner" />Saving…</>
-                  ) : (
-                    'Save & Finish'
-                  )}
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* ── Step 4: Success ───────────────────────────────────── */}
-          {step === 4 && (
-            <div className="ro-success-screen">
-              <div className="ro-success-icon">
-                <svg viewBox="0 0 24 24" fill="none" stroke="#1a7f37" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" width="36" height="36" aria-hidden="true">
-                  <polyline points="20 6 9 17 4 12" />
-                </svg>
-              </div>
-              <h3 className="ro-success-title">You're all set!</h3>
-              <p className="ro-success-text">
-                GitHub, Supabase, and Groq are connected. RepoOwl is now active and will analyse issues as you browse GitHub.
+              <p className="ro-modal-text">
+                Sign in with GitHub to authorize RepoOwl (zero database — no Supabase required).
+                Permissions requested: <code>repo</code>, <code>workflow</code>, <code>read:org</code>.
               </p>
-              <div className="ro-success-connections">
-                {[
-                  { label: 'GitHub', color: '#24292f' },
-                  { label: 'Supabase', color: '#3ecf8e' },
-                  { label: 'Groq AI', color: '#f55036' },
-                ].map(c => (
-                  <div key={c.label} className="ro-success-badge">
-                    <span className="ro-success-dot" style={{ background: c.color }} />
-                    {c.label}
-                  </div>
-                ))}
+
+              {hasDeviceFlowConfig() && (
+                <button
+                  type="button"
+                  className="ro-btn ro-btn--primary"
+                  onClick={handleDeviceLogin}
+                  disabled={loading}
+                  style={{ width: '100%', justifyContent: 'center' }}
+                >
+                  {loading && deviceInfo ? `Waiting for code ${deviceInfo.user_code}…` : 'Sign in with GitHub'}
+                </button>
+              )}
+
+              {deviceInfo && (
+                <div style={{ padding: 10, borderRadius: 6, border: '1px solid #d0d7de', background: '#f6f8fa', fontSize: 12, textAlign: 'center' }}>
+                  Enter code on GitHub: <strong style={{ fontSize: 16, letterSpacing: 1 }}>{deviceInfo.user_code}</strong>
+                </div>
+              )}
+
+              <div className="ro-field" style={{ marginTop: 10 }}>
+                <label className="ro-label">
+                  {hasDeviceFlowConfig() ? 'Or paste a GitHub PAT' : 'GitHub Personal Access Token'}
+                </label>
+                <input
+                  type="password"
+                  placeholder="ghp_..."
+                  className="ro-input"
+                  value={config.githubToken}
+                  onChange={(e) => setConfig({ ...config, githubToken: e.target.value })}
+                />
+              </div>
+
+              <div className="ro-modal-actions" style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+                <button type="button" className="ro-btn ro-btn--primary" onClick={handlePatContinue} disabled={loading}>
+                  Continue
+                </button>
+                <button type="button" className="ro-btn ro-btn--secondary" onClick={() => onComplete?.(config)}>
+                  Skip (Public Read-Only)
+                </button>
+              </div>
+            </div>
+          )}
+
+          {step === 2 && (
+            <div className="ro-step-content" style={{ gap: 10 }}>
+              <p className="ro-modal-text">
+                Connected as <strong>@{config.githubLogin || 'github-user'}</strong>. Select a repository to
+                automatically install RepoOwl workflows and the <code>codebase-awareness</code> skill:
+              </p>
+
+              <div className="ro-field">
+                <label className="ro-label">Repository</label>
+                {repos.length > 0 ? (
+                  <select
+                    className="ro-input"
+                    value={selectedRepo}
+                    onChange={(e) => setSelectedRepo(e.target.value)}
+                  >
+                    {repos.map((r) => (
+                      <option key={r.full_name} value={r.full_name}>{r.full_name}</option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    type="text"
+                    className="ro-input"
+                    placeholder="owner/repo"
+                    value={selectedRepo}
+                    onChange={(e) => setSelectedRepo(e.target.value)}
+                  />
+                )}
+              </div>
+
+              <div className="ro-field">
+                <label className="ro-label">Groq API Key (uploaded as repo secret for skills)</label>
+                <input
+                  type="password"
+                  className="ro-input"
+                  placeholder="gsk_... (optional if using GitHub Models only)"
+                  value={config.groqApiKey}
+                  onChange={(e) => setConfig({ ...config, groqApiKey: e.target.value })}
+                />
+              </div>
+
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={Boolean(config.turingEnabled)}
+                  onChange={(e) => setConfig({ ...config, turingEnabled: e.target.checked })}
+                />
+                Activate <strong>Turing-agent</strong> plugin (Jira, Discussions &amp; TinyFish repro)
+              </label>
+
+              {config.turingEnabled && (
+                <div className="ro-field">
+                  <label className="ro-label">Turing-agent Backend URL (optional)</label>
+                  <input
+                    type="url"
+                    className="ro-input"
+                    placeholder="https://turing-agent-backend.onrender.com"
+                    value={config.turingBackendUrl}
+                    onChange={(e) => setConfig({ ...config, turingBackendUrl: e.target.value })}
+                  />
+                </div>
+              )}
+
+              <div style={{ padding: 10, borderRadius: 6, background: '#f6f8fa', border: '1px solid #d0d7de', fontSize: 11 }}>
+                <div style={{ fontWeight: 600, marginBottom: 4 }}>Or install manually via CLI (no extension needed):</div>
+                <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                  <code style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    {config.turingEnabled ? CLI_CMD_TURING : CLI_CMD}
+                  </code>
+                  <button type="button" className="ro-btn ro-btn--secondary" style={{ padding: '2px 8px', fontSize: 11 }} onClick={handleCopyCmd}>
+                    {copied ? 'Copied!' : 'Copy'}
+                  </button>
+                </div>
+              </div>
+
+              <div className="ro-modal-actions" style={{ marginTop: 8 }}>
+                <button
+                  type="button"
+                  className="ro-btn ro-btn--primary"
+                  onClick={handleAuthorizeAndSetup}
+                  disabled={loading}
+                >
+                  {loading ? 'Setting up…' : selectedRepo ? 'Authorize & Set Up Repo' : 'Finish'}
+                </button>
               </div>
             </div>
           )}

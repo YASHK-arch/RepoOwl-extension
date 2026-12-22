@@ -6,7 +6,7 @@
   "permissions": ["storage"],
   "host_permissions": [
     "https://github.com/*",
-    "https://*.supabase.co/*"
+    "https://api.github.com/*"
   ],
   "options_ui": {
     "page": "src/options/index.html",

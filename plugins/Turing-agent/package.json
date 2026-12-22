@@ -1,0 +1,41 @@
+{
+  "name": "turing-agent",
+  "version": "1.0.0",
+  "description": "Turing-Agent: Autonomous GitHub QA Maintainer & Bug Investigator powered by TinyFish",
+  "main": "bin/turing.js",
+  "scripts": {
+    "dev": "vite frontend --host 0.0.0.0",
+    "build": "vite build frontend",
+    "preview": "vite preview frontend"
+  },
+  "bin": {
+    "turing-agent": "./bin/turing.js",
+    "turing": "./bin/turing.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Turing-agent/Turing-agent.git"
+  },
+  "keywords": [
+    "turing-agent",
+    "tinyfish",
+    "github-agent",
+    "autonomous-qa",
+    "code-repair",
+    "triage"
+  ],
+  "author": "Turing-agent",
+  "license": "MIT",
+  "devDependencies": {
+    "@tailwindcss/vite": "latest",
+    "@vitejs/plugin-react": "latest",
+    "tailwindcss": "latest",
+    "vite": "latest"
+  },
+  "dependencies": {
+    "framer-motion": "latest",
+    "lucide-react": "latest",
+    "react": "latest",
+    "react-dom": "latest"
+  }
+}
