@@ -77,16 +77,60 @@ export async function fetchGitHubUser(token) {
 }
 
 export async function fetchUserRepos(token) {
-  const res = await fetch(
-    'https://api.github.com/user/repos?affiliation=owner,collaborator,organization_member&sort=updated&per_page=100',
-    {
-      headers: {
-        Authorization: `Bearer ${token}`,
-        Accept: 'application/vnd.github+json',
-      },
-    }
-  );
-  if (!res.ok) return [];
-  const repos = await res.json();
+  const repos = await fetchAllAccessibleRepos(token);
   return repos.filter((r) => r.permissions?.push || r.permissions?.admin);
+}
+
+/**
+ * Fetches ALL repositories the connected user can access:
+ * owned, collaborator, and organization member repos (paginated).
+ */
+export async function fetchAllAccessibleRepos(token, maxPages = 3) {
+  const all = [];
+  for (let page = 1; page <= maxPages; page++) {
+    const res = await fetch(
+      `https://api.github.com/user/repos?affiliation=owner,collaborator,organization_member&sort=updated&per_page=100&page=${page}`,
+      {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: 'application/vnd.github+json',
+        },
+      }
+    );
+    if (!res.ok) break;
+    const batch = await res.json();
+    if (!Array.isArray(batch) || batch.length === 0) break;
+    all.push(...batch);
+    if (batch.length < 100) break;
+  }
+  return all;
+}
+
+/**
+ * Fetches pending collaborator / organization repository invitations.
+ */
+export async function fetchPendingRepoInvitations(token) {
+  const res = await fetch('https://api.github.com/user/repository_invitations?per_page=50', {
+    headers: {
+      Authorization: `Bearer ${token}`,
+      Accept: 'application/vnd.github+json',
+    },
+  });
+  if (!res.ok) return [];
+  const data = await res.json();
+  return Array.isArray(data) ? data : [];
+}
+
+/**
+ * Accepts a pending collaborator invitation on GitHub.
+ */
+export async function acceptRepoInvitation(token, invitationId) {
+  const res = await fetch(`https://api.github.com/user/repository_invitations/${invitationId}`, {
+    method: 'PATCH',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      Accept: 'application/vnd.github+json',
+    },
+  });
+  return res.ok || res.status === 204;
 }
