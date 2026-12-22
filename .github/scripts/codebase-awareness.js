@@ -14,10 +14,17 @@ const MAX_TREE_PATHS = 500;
 
 export const DEFAULT_GROQ_MODELS = [
   'openai/gpt-oss-120b',
-  'llama-3.3-70b-versatile',
+  'qwen/qwen3.8-27b',
+  'qwen/qwen3.6-27b',
   'openai/gpt-oss-20b',
-  'llama-3.1-8b-instant',
 ];
+
+function stripCodeFences(raw) {
+  const m = raw.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (m) return m[1].trim();
+  const obj = raw.match(/\{[\s\S]*\}/);
+  return obj ? obj[0].trim() : raw.trim();
+}
 
 const delay = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -161,6 +168,35 @@ export async function callGroqWithFallback({
           continue;
         }
 
+        if (res.status === 400 && jsonMode) {
+          const errText = await res.text();
+          if (errText.includes('json_validate_failed')) {
+            console.warn(
+              `[codebase-awareness] json_validate_failed on ${model} — retrying without strict json_object mode...`
+            );
+            const fallbackBody = { ...body };
+            delete fallbackBody.response_format;
+            const retryRes = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+              method: 'POST',
+              headers: {
+                Authorization: `Bearer ${apiKey}`,
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify(fallbackBody),
+            });
+            if (retryRes.ok) {
+              const retryData = await retryRes.json();
+              const retryRaw = (retryData.choices?.[0]?.message?.content || '')
+                .replace(/<think>[\s\S]*?<\/think>/gi, '')
+                .trim();
+              if (retryRaw) return stripCodeFences(retryRaw);
+            }
+          }
+          lastError = new Error(`Groq 400 on ${model}: ${errText}`);
+          console.warn(`[codebase-awareness] ${lastError.message}`);
+          break;
+        }
+
         if (!res.ok) {
           const errText = await res.text();
           lastError = new Error(`Groq ${res.status} on ${model}: ${errText}`);
@@ -176,7 +212,7 @@ export async function callGroqWithFallback({
           lastError = new Error(`Empty response from ${model}`);
           break;
         }
-        return raw;
+        return jsonMode ? stripCodeFences(raw) : raw;
       } catch (err) {
         lastError = err;
         console.warn(`[codebase-awareness] Error on ${model}: ${err.message}`);
@@ -228,7 +264,7 @@ export async function analyzeCodebaseAwareness({
       userPrompt,
       temperature: 0.1,
       jsonMode: true,
-      maxTokens: 900,
+      maxTokens: 1800,
     });
     const parsed = JSON.parse(raw);
 
