@@ -9,6 +9,15 @@
  */
 
 import { initializeRepoOwl, INSTALLER_VERSION } from './background/githubInstaller.js';
+import {
+  startGitHubDeviceFlow,
+  pollGitHubDeviceToken,
+  fetchGitHubUser,
+} from './lib/githubAuth.js';
+
+const PENDING_DEVICE_KEY = 'repoOwlPendingDeviceAuth';
+const CONFIG_STORAGE_KEY = 'repoOwlConfig';
+let activeDevicePollId = 0;
 
 function createBroadcast(logType) {
   return (message) => {
@@ -21,6 +30,51 @@ function createBroadcast(logType) {
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message.action === 'open_settings') {
     chrome.runtime.openOptionsPage();
+    return false;
+  }
+
+  if (message.action === 'start_github_device_flow') {
+    const pollId = ++activeDevicePollId;
+    startGitHubDeviceFlow()
+      .then(async (info) => {
+        const pending = {
+          user_code: info.user_code,
+          verification_uri: info.verification_uri,
+          expires_at: Date.now() + (info.expires_in || 900) * 1000,
+          status: 'waiting',
+        };
+        await chrome.storage.local.set({ [PENDING_DEVICE_KEY]: pending });
+        sendResponse({ success: true, info: pending });
+
+        // Keep polling in the service worker even if the popup closes
+        try {
+          const token = await pollGitHubDeviceToken(info.device_code, info.interval, info.expires_in);
+          if (pollId !== activeDevicePollId) return;
+          const user = await fetchGitHubUser(token);
+          const stored = await chrome.storage.local.get([CONFIG_STORAGE_KEY]);
+          const merged = { ...(stored[CONFIG_STORAGE_KEY] || {}), githubToken: token, githubLogin: user.login };
+          await chrome.storage.local.set({ [CONFIG_STORAGE_KEY]: merged });
+          await chrome.storage.local.remove([PENDING_DEVICE_KEY]);
+          chrome.runtime
+            .sendMessage({ action: 'github_device_auth_complete', config: merged })
+            .catch(() => {});
+        } catch (err) {
+          if (pollId !== activeDevicePollId) return;
+          await chrome.storage.local.set({
+            [PENDING_DEVICE_KEY]: { ...pending, status: 'error', error: err.message },
+          });
+          chrome.runtime
+            .sendMessage({ action: 'github_device_auth_error', error: err.message })
+            .catch(() => {});
+        }
+      })
+      .catch((err) => sendResponse({ success: false, error: err.message }));
+    return true;
+  }
+
+  if (message.action === 'cancel_github_device_flow') {
+    activeDevicePollId++;
+    chrome.storage.local.remove([PENDING_DEVICE_KEY]).catch(() => {});
     return false;
   }
 

@@ -1,14 +1,13 @@
 import { useState, useEffect } from 'react';
 import {
   hasDeviceFlowConfig,
-  startGitHubDeviceFlow,
-  pollGitHubDeviceToken,
   fetchGitHubUser,
   fetchUserRepos,
 } from '../lib/githubAuth.js';
 import './ConfigurationModal.css';
 
 const STORAGE_KEY = 'repoOwlConfig';
+const PENDING_DEVICE_KEY = 'repoOwlPendingDeviceAuth';
 const TRACKED_KEY = 'trackedRepositories';
 const CLI_CMD = 'npm run setup:repo';
 const CLI_CMD_TURING = 'npm run setup:repo -- --with-turing';
@@ -30,6 +29,38 @@ export function ConfigurationModal({ onClose, onComplete, initialConfig = {}, is
   const [error, setError] = useState('');
   const [statusMsg, setStatusMsg] = useState('');
   const [copied, setCopied] = useState(false);
+  const [codeCopied, setCodeCopied] = useState(false);
+
+  // Restore any in-flight device code if popup was closed and reopened
+  useEffect(() => {
+    if (typeof chrome === 'undefined' || !chrome.storage?.local) return;
+    chrome.storage.local.get([PENDING_DEVICE_KEY, STORAGE_KEY], (res) => {
+      const pending = res[PENDING_DEVICE_KEY];
+      if (pending && pending.expires_at > Date.now()) {
+        if (pending.status === 'error') {
+          setError(pending.error || 'GitHub authorization failed.');
+        } else if (!res[STORAGE_KEY]?.githubToken) {
+          setDeviceInfo(pending);
+        }
+      }
+    });
+
+    const listener = (msg) => {
+      if (msg.action === 'github_device_auth_complete' && msg.config) {
+        setConfig((prev) => ({ ...prev, ...msg.config }));
+        setDeviceInfo(null);
+        setLoading(false);
+        setError('');
+        setStep(2);
+      } else if (msg.action === 'github_device_auth_error') {
+        setDeviceInfo(null);
+        setLoading(false);
+        setError(msg.error || 'GitHub authorization failed.');
+      }
+    };
+    chrome.runtime?.onMessage?.addListener(listener);
+    return () => chrome.runtime?.onMessage?.removeListener(listener);
+  }, []);
 
   useEffect(() => {
     if (step === 2 && config.githubToken) {
@@ -49,24 +80,56 @@ export function ConfigurationModal({ onClose, onComplete, initialConfig = {}, is
     }
   };
 
-  const handleDeviceLogin = async () => {
+  const handleDeviceLogin = () => {
     setLoading(true);
     setError('');
-    try {
-      const info = await startGitHubDeviceFlow();
-      setDeviceInfo(info);
-      window.open(info.verification_uri, '_blank', 'noopener,noreferrer');
-      const token = await pollGitHubDeviceToken(info.device_code, info.interval, info.expires_in);
-      const user = await fetchGitHubUser(token);
-      await persist({ ...config, githubToken: token, githubLogin: user.login });
-      setDeviceInfo(null);
-      setStep(2);
-    } catch (err) {
-      setError(err.message);
-      setDeviceInfo(null);
-    } finally {
+    chrome.runtime.sendMessage({ action: 'start_github_device_flow' }, async (response) => {
       setLoading(false);
+      if (chrome.runtime.lastError) {
+        setError(chrome.runtime.lastError.message);
+        return;
+      }
+      if (!response?.success) {
+        setError(response?.error || 'Could not start GitHub login.');
+        return;
+      }
+      setDeviceInfo(response.info);
+      // Auto-copy code so it's ready to paste before opening GitHub
+      try {
+        await navigator.clipboard.writeText(response.info.user_code);
+        setCodeCopied(true);
+        setTimeout(() => setCodeCopied(false), 3000);
+      } catch {
+        // clipboard may fail if unfocused
+      }
+    });
+  };
+
+  const handleCopyDeviceCode = async () => {
+    if (!deviceInfo?.user_code) return;
+    try {
+      await navigator.clipboard.writeText(deviceInfo.user_code);
+      setCodeCopied(true);
+      setTimeout(() => setCodeCopied(false), 2500);
+    } catch {
+      // ignore
     }
+  };
+
+  const handleOpenGitHubDevicePage = () => {
+    const url = deviceInfo?.verification_uri || 'https://github.com/login/device';
+    if (typeof chrome !== 'undefined' && chrome.tabs?.create) {
+      chrome.tabs.create({ url });
+    } else {
+      window.open(url, '_blank', 'noopener,noreferrer');
+    }
+  };
+
+  const handleCancelDeviceFlow = () => {
+    chrome.runtime?.sendMessage({ action: 'cancel_github_device_flow' });
+    setDeviceInfo(null);
+    setLoading(false);
+    setError('');
   };
 
   const handlePatContinue = async () => {
@@ -172,7 +235,7 @@ export function ConfigurationModal({ onClose, onComplete, initialConfig = {}, is
                 Permissions requested: <code>repo</code>, <code>workflow</code>, <code>read:org</code>.
               </p>
 
-              {hasDeviceFlowConfig() && (
+              {hasDeviceFlowConfig() && !deviceInfo && (
                 <button
                   type="button"
                   className="ro-btn ro-btn--primary"
@@ -180,13 +243,32 @@ export function ConfigurationModal({ onClose, onComplete, initialConfig = {}, is
                   disabled={loading}
                   style={{ width: '100%', justifyContent: 'center' }}
                 >
-                  {loading && deviceInfo ? `Waiting for code ${deviceInfo.user_code}…` : 'Sign in with GitHub'}
+                  {loading ? 'Generating code…' : 'Sign in with GitHub'}
                 </button>
               )}
 
               {deviceInfo && (
-                <div style={{ padding: 10, borderRadius: 6, border: '1px solid #d0d7de', background: '#f6f8fa', fontSize: 12, textAlign: 'center' }}>
-                  Enter code on GitHub: <strong style={{ fontSize: 16, letterSpacing: 1 }}>{deviceInfo.user_code}</strong>
+                <div style={{ padding: 12, borderRadius: 8, border: '1px solid #0969da', background: '#ddf4ff', fontSize: 12, textAlign: 'center', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <div style={{ color: '#0550ae', fontWeight: 600 }}>
+                    Step 1: Copy this code{codeCopied ? ' (copied!)' : ''}
+                  </div>
+                  <div style={{ fontSize: 22, fontWeight: 700, letterSpacing: 2, fontFamily: 'monospace', color: '#1f2328', background: '#ffffff', border: '1px solid #54aeff', borderRadius: 6, padding: '8px 12px', userSelect: 'all' }}>
+                    {deviceInfo.user_code}
+                  </div>
+                  <div style={{ display: 'flex', gap: 6, justifyContent: 'center' }}>
+                    <button type="button" className="ro-btn ro-btn--secondary" style={{ fontSize: 11, padding: '4px 10px' }} onClick={handleCopyDeviceCode}>
+                      {codeCopied ? 'Copied ✓' : 'Copy Code'}
+                    </button>
+                    <button type="button" className="ro-btn ro-btn--primary" style={{ fontSize: 11, padding: '4px 12px' }} onClick={handleOpenGitHubDevicePage}>
+                      Step 2: Open GitHub &amp; Paste
+                    </button>
+                  </div>
+                  <div style={{ fontSize: 11, color: '#57606a' }}>
+                    Waiting for approval in background…{' '}
+                    <button type="button" onClick={handleCancelDeviceFlow} style={{ background: 'none', border: 'none', color: '#cf222e', cursor: 'pointer', textDecoration: 'underline', fontSize: 11, padding: 0 }}>
+                      Cancel
+                    </button>
+                  </div>
                 </div>
               )}
 

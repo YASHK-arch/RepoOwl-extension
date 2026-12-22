@@ -191,7 +191,13 @@ export function PopupApp() {
               type="button"
               className="ro-btn ro-btn--primary"
               style={{ flex: 1, justifyContent: 'center' }}
-              onClick={() => setShowSetup(true)}
+              onClick={() => {
+                if (typeof chrome !== 'undefined' && chrome.tabs?.create) {
+                  chrome.tabs.create({ url: chrome.runtime.getURL('src/options/index.html?setup=true') });
+                } else {
+                  setShowSetup(true);
+                }
+              }}
             >
               Connect GitHub
             </button>
