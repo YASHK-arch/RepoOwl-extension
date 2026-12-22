@@ -3988,7 +3988,9 @@ function ia(e) {
 		}).catch(() => {});
 	};
 }
-chrome.runtime.onMessage.addListener((e, t, n) => {
+chrome.runtime.onInstalled?.addListener(() => {
+	chrome.storage.local.remove([J]).catch(() => {});
+}), chrome.runtime.onMessage.addListener((e, t, n) => {
 	if (e.action === "open_settings") return chrome.runtime.openOptionsPage(), !1;
 	if (e.action === "start_github_device_flow") {
 		let e = ++X;
@@ -4034,11 +4036,11 @@ chrome.runtime.onMessage.addListener((e, t, n) => {
 			completed: !1,
 			pending: !0,
 			user_code: t.user_code
-		}) : {
+		}) : (await chrome.storage.local.remove([J]), {
 			completed: !1,
 			pending: !1,
 			error: n.error_description || n.error
-		};
+		});
 	})().then((e) => n(e)).catch((e) => n({
 		completed: !1,
 		error: e.message

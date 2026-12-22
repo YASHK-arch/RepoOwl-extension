@@ -56,6 +56,11 @@ function createBroadcast(logType) {
   };
 }
 
+chrome.runtime.onInstalled?.addListener(() => {
+  // Drop any stale pending device code from a previous extension version/reload
+  chrome.storage.local.remove([PENDING_DEVICE_KEY]).catch(() => {});
+});
+
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message.action === 'open_settings') {
     chrome.runtime.openOptionsPage();
@@ -106,6 +111,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         runDevicePollLoop(pollId, pending);
         return { completed: false, pending: true, user_code: pending.user_code };
       }
+      await chrome.storage.local.remove([PENDING_DEVICE_KEY]);
       return { completed: false, pending: false, error: data.error_description || data.error };
     })()
       .then((out) => sendResponse(out))

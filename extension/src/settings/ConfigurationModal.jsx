@@ -31,18 +31,51 @@ export function ConfigurationModal({ onClose, onComplete, initialConfig = {}, is
   const [copied, setCopied] = useState(false);
   const [codeCopied, setCodeCopied] = useState(false);
 
-  // Restore any in-flight device code if popup was closed and reopened
+  const copyTextSafe = async (text) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand('copy');
+        ta.remove();
+        return ok;
+      } catch {
+        return false;
+      }
+    }
+  };
+
+  // Restore any in-flight device code ONLY if it's still valid with GitHub
   useEffect(() => {
     if (typeof chrome === 'undefined' || !chrome.storage?.local) return;
     chrome.storage.local.get([PENDING_DEVICE_KEY, STORAGE_KEY], (res) => {
+      if (res[STORAGE_KEY]?.githubToken) return;
       const pending = res[PENDING_DEVICE_KEY];
-      if (pending && pending.expires_at > Date.now()) {
-        if (pending.status === 'error') {
-          setError(pending.error || 'GitHub authorization failed.');
-        } else if (!res[STORAGE_KEY]?.githubToken) {
-          setDeviceInfo(pending);
-        }
+      if (!pending || pending.expires_at <= Date.now()) {
+        chrome.storage.local.remove([PENDING_DEVICE_KEY]).catch(() => {});
+        return;
       }
+      if (pending.status === 'error') {
+        chrome.storage.local.remove([PENDING_DEVICE_KEY]).catch(() => {});
+        return;
+      }
+      setDeviceInfo(pending);
+      chrome.runtime?.sendMessage({ action: 'check_pending_github_device_flow' }, (check) => {
+        if (check?.completed && check.config) {
+          setConfig((prev) => ({ ...prev, ...check.config }));
+          setDeviceInfo(null);
+          setStep(2);
+        } else if (check && !check.pending) {
+          setDeviceInfo(null);
+        }
+      });
     });
 
     const listener = (msg) => {
@@ -94,25 +127,20 @@ export function ConfigurationModal({ onClose, onComplete, initialConfig = {}, is
         return;
       }
       setDeviceInfo(response.info);
-      // Auto-copy code so it's ready to paste before opening GitHub
-      try {
-        await navigator.clipboard.writeText(response.info.user_code);
+      const ok = await copyTextSafe(response.info.user_code);
+      if (ok) {
         setCodeCopied(true);
         setTimeout(() => setCodeCopied(false), 3000);
-      } catch {
-        // clipboard may fail if unfocused
       }
     });
   };
 
   const handleCopyDeviceCode = async () => {
     if (!deviceInfo?.user_code) return;
-    try {
-      await navigator.clipboard.writeText(deviceInfo.user_code);
+    const ok = await copyTextSafe(deviceInfo.user_code);
+    if (ok) {
       setCodeCopied(true);
       setTimeout(() => setCodeCopied(false), 2500);
-    } catch {
-      // ignore
     }
   };
 
@@ -255,12 +283,15 @@ export function ConfigurationModal({ onClose, onComplete, initialConfig = {}, is
                   <div style={{ fontSize: 22, fontWeight: 700, letterSpacing: 2, fontFamily: 'monospace', color: '#1f2328', background: '#ffffff', border: '1px solid #54aeff', borderRadius: 6, padding: '8px 12px', userSelect: 'all' }}>
                     {deviceInfo.user_code}
                   </div>
-                  <div style={{ display: 'flex', gap: 6, justifyContent: 'center' }}>
+                  <div style={{ display: 'flex', gap: 6, justifyContent: 'center', flexWrap: 'wrap' }}>
                     <button type="button" className="ro-btn ro-btn--secondary" style={{ fontSize: 11, padding: '4px 10px', color: '#1f2328', background: '#ffffff', border: '1px solid #d0d7de' }} onClick={handleCopyDeviceCode}>
                       {codeCopied ? 'Copied ✓' : 'Copy Code'}
                     </button>
                     <button type="button" className="ro-btn ro-btn--primary" style={{ fontSize: 11, padding: '4px 12px', color: '#ffffff', background: '#0969da', border: '1px solid #0969da' }} onClick={handleOpenGitHubDevicePage}>
                       Step 2: Open GitHub &amp; Paste
+                    </button>
+                    <button type="button" className="ro-btn ro-btn--secondary" style={{ fontSize: 11, padding: '4px 10px', color: '#1f2328', background: '#ffffff', border: '1px solid #d0d7de' }} onClick={handleDeviceLogin} disabled={loading}>
+                      New Code
                     </button>
                   </div>
                   <div style={{ fontSize: 11, color: '#57606a' }}>
