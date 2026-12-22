@@ -129,14 +129,17 @@ export function TrackedRepos() {
     const fullName = invite.repository?.full_name;
     setAcceptingId(invite.id);
     try {
-      const ok = await acceptRepoInvitation(githubToken, invite.id);
-      if (ok && fullName) {
+      const result = await acceptRepoInvitation(githubToken, invite.id);
+      if (result.ok && fullName) {
         setInvitations((prev) => prev.filter((i) => i.id !== invite.id));
         if (!repos.includes(fullName)) saveRepos([fullName, ...repos]);
         setStatus({ type: 'success', message: `Accepted invite and tracked ${fullName}.` });
         loadAccessible(githubToken);
       } else {
-        setStatus({ type: 'error', message: `Failed accepting invite for ${fullName || 'repo'}.` });
+        setStatus({
+          type: 'error',
+          message: `Failed accepting invite for ${fullName || 'repo'} (${result.message || 'error'}). If this is an org repo, grant OAuth access at github.com/settings/applications or accept at github.com/${fullName}/invitations.`,
+        });
       }
     } finally {
       setAcceptingId(null);
@@ -339,6 +342,12 @@ export function TrackedRepos() {
             </div>
           ) : (
             <>
+              <div style={{ fontSize: '11px', color: '#57606a', marginBottom: '8px' }}>
+                Missing an org repo?{' '}
+                <a href="https://github.com/settings/applications" target="_blank" rel="noreferrer" style={{ color: '#0969da' }}>
+                  Grant org access in GitHub Settings ↗
+                </a>
+              </div>
               <input
                 type="text"
                 className="ro-input"

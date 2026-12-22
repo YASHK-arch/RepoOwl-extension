@@ -91,10 +91,13 @@ export function PopupApp() {
 
   useEffect(() => {
     if (typeof chrome === 'undefined' || !chrome.tabs) return;
+    const EXCLUDED_OWNERS = new Set(['settings', 'notifications', 'explore', 'topics', 'trending', 'marketplace', 'login', 'signup', 'dashboard', 'orgs', 'apps', 'features', 'pricing', 'issues', 'pulls', 'search', 'sponsors']);
     chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
       const url = tabs[0]?.url ?? '';
-      const m = url.match(/https:\/\/github\.com\/([^/]+\/[^/?#]+)/);
-      if (m) setCurrentRepo(m[1]);
+      const m = url.match(/https:\/\/github\.com\/([^/]+)\/([^/?#]+)/);
+      if (m && !EXCLUDED_OWNERS.has(m[1].toLowerCase())) {
+        setCurrentRepo(`${m[1]}/${m[2]}`);
+      }
     });
   }, []);
 

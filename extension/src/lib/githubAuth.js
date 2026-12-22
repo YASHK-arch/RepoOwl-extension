@@ -132,5 +132,13 @@ export async function acceptRepoInvitation(token, invitationId) {
       Accept: 'application/vnd.github+json',
     },
   });
-  return res.ok || res.status === 204;
+  if (res.ok || res.status === 204) return { ok: true };
+  let message = `HTTP ${res.status}`;
+  try {
+    const body = await res.json();
+    if (body?.message) message = body.message;
+  } catch {
+    // ignore
+  }
+  return { ok: false, status: res.status, message };
 }
