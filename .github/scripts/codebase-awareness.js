@@ -28,7 +28,54 @@ export function filterFileTree(paths, maxPaths = MAX_TREE_PATHS) {
     .slice(0, maxPaths);
 }
 
-export async function fetchFilteredRepoFileTree(repo, githubToken) {
+const STOP_WORDS = new Set([
+  'the', 'and', 'for', 'with', 'this', 'that', 'from', 'when', 'into', 'your',
+  'have', 'has', 'are', 'was', 'were', 'not', 'but', 'can', 'will', 'should',
+  'would', 'could', 'feat', 'fix', 'bug', 'issue', 'feature', 'enhancement',
+  'display', 'show', 'make', 'need', 'needs', 'using', 'used', 'does', 'also',
+  'about', 'page', 'repo', 'sup', 'jira', 'source', 'ready', 'work', 'none',
+]);
+
+export function extractIssueKeywords(issue) {
+  const text = `${issue?.title || ''} ${(issue?.body || '').slice(0, 1500)}`.toLowerCase();
+  const tokens = text.match(/[a-z][a-z0-9_]{2,}/g) || [];
+  const freq = new Map();
+  for (const raw of tokens) {
+    for (const part of raw.split('_')) {
+      if (part.length < 3 || STOP_WORDS.has(part)) continue;
+      freq.set(part, (freq.get(part) || 0) + 1);
+    }
+  }
+  return Array.from(freq.entries())
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 20)
+    .map(([word]) => word);
+}
+
+export function rankFileTree(paths, issue, maxPaths = MAX_TREE_PATHS) {
+  const filtered = filterFileTree(paths, Infinity);
+  const keywords = extractIssueKeywords(issue);
+  if (keywords.length === 0 || filtered.length <= maxPaths) {
+    return filtered.slice(0, maxPaths);
+  }
+
+  return filtered
+    .map((p) => {
+      const lower = p.toLowerCase();
+      const base = lower.split('/').pop() || lower;
+      let score = 0;
+      for (const kw of keywords) {
+        if (base.includes(kw)) score += 3;
+        else if (lower.includes(kw)) score += 1;
+      }
+      return { path: p, score };
+    })
+    .sort((a, b) => b.score - a.score || a.path.localeCompare(b.path))
+    .slice(0, maxPaths)
+    .map((item) => item.path);
+}
+
+export async function fetchFilteredRepoFileTree(repo, githubToken, issue = null) {
   const headers = {
     Accept: 'application/vnd.github+json',
     'X-GitHub-Api-Version': '2022-11-28',
@@ -46,7 +93,7 @@ export async function fetchFilteredRepoFileTree(repo, githubToken) {
       const blobs = (data.tree || [])
         .filter((item) => item.type === 'blob')
         .map((item) => item.path);
-      return filterFileTree(blobs);
+      return issue ? rankFileTree(blobs, issue) : filterFileTree(blobs);
     } catch {
       // try next ref
     }
@@ -99,10 +146,17 @@ export async function callGroqWithFallback({
           const waitMs = waitMatch
             ? Math.ceil(parseFloat(waitMatch[1]) * 1000) + 500
             : 2 ** attempt * 2000;
+          lastError = new Error(`429 on ${model}: ${errText}`);
+          // Fail over immediately to the next model bucket if retry-after is > 8s
+          if (waitMs > 8000) {
+            console.warn(
+              `[codebase-awareness] 429 on ${model} (retry-after ${waitMs}ms > 8000ms). Failing over immediately to next model...`
+            );
+            break;
+          }
           console.warn(
             `[codebase-awareness] 429 on ${model} (attempt ${attempt + 1}/3). Waiting ${waitMs}ms...`
           );
-          lastError = new Error(`429 on ${model}: ${errText}`);
           await delay(waitMs);
           continue;
         }
@@ -144,7 +198,7 @@ export async function analyzeCodebaseAwareness({
   groqApiKey,
   fileTree = null,
 }) {
-  const paths = fileTree ?? (await fetchFilteredRepoFileTree(repo, githubToken));
+  const paths = fileTree ?? (await fetchFilteredRepoFileTree(repo, githubToken, issue));
   const pathSet = new Set(paths);
 
   const systemPrompt = [
