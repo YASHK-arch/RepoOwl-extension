@@ -63,9 +63,27 @@ export function PopupApp() {
   useEffect(() => {
     if (typeof chrome !== 'undefined' && chrome.storage?.local) {
       chrome.storage.local.get(['repoOwlConfig'], (result) => {
-        if (result.repoOwlConfig) setConfig(result.repoOwlConfig);
+        const stored = result.repoOwlConfig || {};
+        setConfig(stored);
         setConfigLoaded(true);
+
+        // Resume any pending device-flow check in case the service worker restarted
+        if (!stored.githubToken && chrome.runtime?.sendMessage) {
+          chrome.runtime.sendMessage({ action: 'check_pending_github_device_flow' }, (res) => {
+            if (res?.completed && res.config) {
+              setConfig(res.config);
+            }
+          });
+        }
       });
+
+      const onChanged = (changes, area) => {
+        if (area === 'local' && changes.repoOwlConfig?.newValue) {
+          setConfig(changes.repoOwlConfig.newValue);
+        }
+      };
+      chrome.storage.onChanged?.addListener(onChanged);
+      return () => chrome.storage.onChanged?.removeListener(onChanged);
     } else {
       setConfigLoaded(true);
     }
@@ -140,7 +158,9 @@ export function PopupApp() {
         <div className="ro-title-group">
           <div className="ro-name-row">
             <span className="ro-name">RepoOwl</span>
-            <span className="ro-badge ro-badge--configured">Zero-DB</span>
+            <span className="ro-badge ro-badge--configured">
+              {config.githubToken ? (config.githubLogin ? `@${config.githubLogin}` : 'Connected') : 'Zero-DB'}
+            </span>
           </div>
           <p className="ro-tagline">
             {currentRepo ? `Viewing ${currentRepo}` : 'Plugin-powered GitHub issue insights.'}

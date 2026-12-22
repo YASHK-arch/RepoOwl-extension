@@ -33,22 +33,26 @@ export async function startGitHubDeviceFlow() {
   return res.json(); // { device_code, user_code, verification_uri, expires_in, interval }
 }
 
+export async function pollGitHubDeviceTokenOnce(deviceCode) {
+  const res = await fetch('https://github.com/login/oauth/access_token', {
+    method: 'POST',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      client_id: GITHUB_CLIENT_ID,
+      device_code: deviceCode,
+      grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
+    }),
+  });
+  return res.json();
+}
+
 export async function pollGitHubDeviceToken(deviceCode, intervalSec = 5, expiresInSec = 900) {
   const deadline = Date.now() + expiresInSec * 1000;
   let waitMs = Math.max(5, intervalSec) * 1000;
 
   while (Date.now() < deadline) {
     await new Promise((r) => setTimeout(r, waitMs));
-    const res = await fetch('https://github.com/login/oauth/access_token', {
-      method: 'POST',
-      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        client_id: GITHUB_CLIENT_ID,
-        device_code: deviceCode,
-        grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
-      }),
-    });
-    const data = await res.json();
+    const data = await pollGitHubDeviceTokenOnce(deviceCode);
     if (data.access_token) return data.access_token;
     if (data.error === 'slow_down') {
       waitMs += 5000;

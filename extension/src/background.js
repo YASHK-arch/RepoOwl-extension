@@ -12,12 +12,41 @@ import { initializeRepoOwl, INSTALLER_VERSION } from './background/githubInstall
 import {
   startGitHubDeviceFlow,
   pollGitHubDeviceToken,
+  pollGitHubDeviceTokenOnce,
   fetchGitHubUser,
 } from './lib/githubAuth.js';
 
 const PENDING_DEVICE_KEY = 'repoOwlPendingDeviceAuth';
 const CONFIG_STORAGE_KEY = 'repoOwlConfig';
 let activeDevicePollId = 0;
+
+async function finalizeDeviceToken(token) {
+  const user = await fetchGitHubUser(token);
+  const stored = await chrome.storage.local.get([CONFIG_STORAGE_KEY]);
+  const merged = { ...(stored[CONFIG_STORAGE_KEY] || {}), githubToken: token, githubLogin: user.login };
+  await chrome.storage.local.set({ [CONFIG_STORAGE_KEY]: merged });
+  await chrome.storage.local.remove([PENDING_DEVICE_KEY]);
+  chrome.runtime
+    .sendMessage({ action: 'github_device_auth_complete', config: merged })
+    .catch(() => {});
+  return merged;
+}
+
+async function runDevicePollLoop(pollId, pending) {
+  try {
+    const token = await pollGitHubDeviceToken(pending.device_code, pending.interval || 5, Math.max(30, Math.floor((pending.expires_at - Date.now()) / 1000)));
+    if (pollId !== activeDevicePollId) return;
+    await finalizeDeviceToken(token);
+  } catch (err) {
+    if (pollId !== activeDevicePollId) return;
+    await chrome.storage.local.set({
+      [PENDING_DEVICE_KEY]: { ...pending, status: 'error', error: err.message },
+    });
+    chrome.runtime
+      .sendMessage({ action: 'github_device_auth_error', error: err.message })
+      .catch(() => {});
+  }
+}
 
 function createBroadcast(logType) {
   return (message) => {
@@ -38,37 +67,49 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     startGitHubDeviceFlow()
       .then(async (info) => {
         const pending = {
+          device_code: info.device_code,
           user_code: info.user_code,
           verification_uri: info.verification_uri,
+          interval: info.interval || 5,
           expires_at: Date.now() + (info.expires_in || 900) * 1000,
           status: 'waiting',
         };
         await chrome.storage.local.set({ [PENDING_DEVICE_KEY]: pending });
-        sendResponse({ success: true, info: pending });
-
-        // Keep polling in the service worker even if the popup closes
-        try {
-          const token = await pollGitHubDeviceToken(info.device_code, info.interval, info.expires_in);
-          if (pollId !== activeDevicePollId) return;
-          const user = await fetchGitHubUser(token);
-          const stored = await chrome.storage.local.get([CONFIG_STORAGE_KEY]);
-          const merged = { ...(stored[CONFIG_STORAGE_KEY] || {}), githubToken: token, githubLogin: user.login };
-          await chrome.storage.local.set({ [CONFIG_STORAGE_KEY]: merged });
-          await chrome.storage.local.remove([PENDING_DEVICE_KEY]);
-          chrome.runtime
-            .sendMessage({ action: 'github_device_auth_complete', config: merged })
-            .catch(() => {});
-        } catch (err) {
-          if (pollId !== activeDevicePollId) return;
-          await chrome.storage.local.set({
-            [PENDING_DEVICE_KEY]: { ...pending, status: 'error', error: err.message },
-          });
-          chrome.runtime
-            .sendMessage({ action: 'github_device_auth_error', error: err.message })
-            .catch(() => {});
-        }
+        sendResponse({
+          success: true,
+          info: { user_code: pending.user_code, verification_uri: pending.verification_uri, expires_at: pending.expires_at, status: 'waiting' },
+        });
+        runDevicePollLoop(pollId, pending);
       })
       .catch((err) => sendResponse({ success: false, error: err.message }));
+    return true;
+  }
+
+  if (message.action === 'check_pending_github_device_flow') {
+    (async () => {
+      const res = await chrome.storage.local.get([PENDING_DEVICE_KEY, CONFIG_STORAGE_KEY]);
+      if (res[CONFIG_STORAGE_KEY]?.githubToken) {
+        return { completed: true, config: res[CONFIG_STORAGE_KEY] };
+      }
+      const pending = res[PENDING_DEVICE_KEY];
+      if (!pending || !pending.device_code || pending.expires_at <= Date.now()) {
+        return { completed: false, pending: false };
+      }
+      const data = await pollGitHubDeviceTokenOnce(pending.device_code);
+      if (data.access_token) {
+        activeDevicePollId++;
+        const merged = await finalizeDeviceToken(data.access_token);
+        return { completed: true, config: merged };
+      }
+      if (data.error === 'authorization_pending' || data.error === 'slow_down') {
+        const pollId = ++activeDevicePollId;
+        runDevicePollLoop(pollId, pending);
+        return { completed: false, pending: true, user_code: pending.user_code };
+      }
+      return { completed: false, pending: false, error: data.error_description || data.error };
+    })()
+      .then((out) => sendResponse(out))
+      .catch((err) => sendResponse({ completed: false, error: err.message }));
     return true;
   }
 
