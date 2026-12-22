@@ -22,9 +22,70 @@ import {
 const MARKER = '<!-- repoowl-analysis -->';
 const MAX_ISSUES = parseInt(process.env.MAX_ISSUES || '100', 10);
 const MAX_DUPLICATES = parseInt(process.env.MAX_DUPLICATES || '3', 10);
-const MAX_BATCH_CHARS = parseInt(process.env.MAX_BATCH_CHARS || '18000', 10);
-const PER_ISSUE_CHARS = parseInt(process.env.PER_ISSUE_CHARS || '2200', 10);
+const MAX_BATCH_CHARS = parseInt(process.env.MAX_BATCH_CHARS || '10000', 10);
+const PER_ISSUE_CHARS = parseInt(process.env.PER_ISSUE_CHARS || '900', 10);
+const TOP_CANDIDATES = parseInt(process.env.TOP_CANDIDATES || '10', 10);
 const ISSUE_STATE = process.env.ISSUE_STATE || 'open';
+
+const DEDUP_STOP_WORDS = new Set([
+  'the', 'and', 'for', 'with', 'this', 'that', 'from', 'when', 'into', 'your',
+  'have', 'has', 'had', 'are', 'was', 'were', 'not', 'but', 'can', 'will',
+  'should', 'would', 'could', 'also', 'about', 'after', 'before', 'there',
+  'their', 'they', 'them', 'then', 'than', 'what', 'which', 'while', 'where',
+  'using', 'used', 'does', 'more', 'some', 'such', 'only', 'just', 'like',
+  'issue', 'bug', 'error', 'feature', 'enhancement', 'request', 'page', 'pages',
+  'user', 'users', 'work', 'works', 'working', 'make', 'need', 'needs', 'show',
+  'imported', 'github', 'https', 'http', 'com', 'www', 'org', 'png', 'jpg',
+]);
+
+function tokenizeForRanking(text) {
+  return (String(text || '').toLowerCase().match(/[a-z0-9][a-z0-9_-]{1,}/g) || [])
+    .filter((t) => t.length >= 2 && !DEDUP_STOP_WORDS.has(t));
+}
+
+/**
+ * Zero-token, zero-DB IDF-weighted lexical pre-ranker (BM25-lite).
+ * Narrows up to 100 live issues down to the top N most relevant candidates
+ * BEFORE spending any LLM tokens — staying comfortably inside Groq free-tier TPM.
+ */
+function rankCandidatesByRelevance(issue, candidates, topN = TOP_CANDIDATES) {
+  if (candidates.length <= topN) return candidates;
+
+  const queryTitleTokens = new Set(tokenizeForRanking(issue.title));
+  const queryBodyTokens = new Set(tokenizeForRanking((issue.body || '').slice(0, 2000)));
+  const allQueryTokens = new Set([...queryTitleTokens, ...queryBodyTokens]);
+  if (allQueryTokens.size === 0) return candidates.slice(0, topN);
+
+  // Compute document frequency across the live candidate window
+  const df = new Map();
+  const docs = candidates.map((c) => {
+    const titleToks = new Set(tokenizeForRanking(c.title));
+    const bodyToks = new Set(tokenizeForRanking((c.body || '').slice(0, 2500)));
+    const union = new Set([...titleToks, ...bodyToks]);
+    for (const tok of allQueryTokens) {
+      if (union.has(tok)) df.set(tok, (df.get(tok) || 0) + 1);
+    }
+    return { candidate: c, titleToks, bodyToks };
+  });
+
+  const N = candidates.length;
+  return docs
+    .map(({ candidate, titleToks, bodyToks }) => {
+      let score = 0;
+      for (const tok of allQueryTokens) {
+        const count = df.get(tok) || 0;
+        if (count === 0) continue;
+        const idf = Math.log(1 + (N - count + 0.5) / (count + 0.5));
+        const qWeight = queryTitleTokens.has(tok) ? 2.0 : 1.0;
+        if (titleToks.has(tok)) score += idf * qWeight * 2.5;
+        else if (bodyToks.has(tok)) score += idf * qWeight * 1.0;
+      }
+      return { candidate, score };
+    })
+    .sort((a, b) => b.score - a.score)
+    .slice(0, topN)
+    .map((x) => x.candidate);
+}
 
 const GITHUB_TOKEN = process.env.GITHUB_TOKEN || '';
 const GROQ_API_KEY = process.env.GROQ_API_KEY || '';
@@ -93,29 +154,20 @@ function parsePluginDuplicates(text, excludeNumber) {
  */
 async function runGroqFallbackDedup(repo, issue, candidates) {
   if (!GROQ_API_KEY || candidates.length === 0) {
-    return { duplicateNumbers: [], relatedNumbers: [], reason: '' };
+    return { duplicateNumbers: [], relatedNumbers: [], reason: '', failedBatches: 0 };
   }
 
-  // Filter label overlap first (if incoming issue has labels), plus keep top 15 recent unlabeled/all as fallback
-  const issueLabels = new Set((issue.labels || []).map((l) => (typeof l === 'string' ? l : l.name)));
-  let pool = candidates;
-  if (issueLabels.size > 0) {
-    const labelMatched = candidates.filter((c) =>
-      (c.labels || []).some((l) => issueLabels.has(typeof l === 'string' ? l : l.name))
-    );
-    const recentFallback = candidates.slice(0, 15);
-    const seen = new Set();
-    pool = [...labelMatched, ...recentFallback].filter((c) => {
-      if (seen.has(c.number)) return false;
-      seen.add(c.number);
-      return true;
-    });
-  }
+  // Stage 1 (0 LLM tokens): narrow 100 live issues -> top N most relevant via IDF-weighted ranking
+  const pool = rankCandidatesByRelevance(issue, candidates, TOP_CANDIDATES);
+  console.log(
+    `[publish-issue-analysis] Pre-ranked ${candidates.length} -> top ${pool.length} candidate(s): ${pool.map((p) => `#${p.number}`).join(', ')}`
+  );
 
-  const batchSize = Math.max(1, Math.floor(MAX_BATCH_CHARS / PER_ISSUE_CHARS));
+  const batchSize = Math.max(1, Math.min(5, Math.floor(MAX_BATCH_CHARS / PER_ISSUE_CHARS)));
   const confirmedDuplicates = [];
   const related = new Set();
   const reasons = [];
+  let failedBatches = 0;
 
   for (let i = 0; i < pool.length; i += batchSize) {
     const batch = pool.slice(i, i + batchSize);
@@ -156,10 +208,11 @@ async function runGroqFallbackDedup(repo, issue, candidates) {
         userPrompt: screenUser,
         temperature: 0.1,
         jsonMode: true,
-        maxTokens: 900,
+        maxTokens: 1200,
       });
       screenParsed = JSON.parse(raw);
     } catch (err) {
+      failedBatches++;
       console.warn(`[publish-issue-analysis] Batch ${i / batchSize + 1} screening failed: ${err.message}`);
       continue;
     }
@@ -189,9 +242,9 @@ async function runGroqFallbackDedup(repo, issue, candidates) {
       ].join('\n');
 
       const confirmUser = [
-        `NEW_ISSUE (#${issue.number}): ${issue.title}\n${(issue.body || '').slice(0, 4000)}`,
+        `NEW_ISSUE (#${issue.number}): ${issue.title}\n${(issue.body || '').slice(0, 2200)}`,
         '',
-        `CANDIDATE (#${candidate.number}): ${candidate.title}\n${(candidate.body || '').slice(0, 4000)}`,
+        `CANDIDATE (#${candidate.number}): ${candidate.title}\n${(candidate.body || '').slice(0, 2200)}`,
       ].join('\n');
 
       try {
@@ -201,7 +254,7 @@ async function runGroqFallbackDedup(repo, issue, candidates) {
           userPrompt: confirmUser,
           temperature: 0.0,
           jsonMode: true,
-          maxTokens: 500,
+          maxTokens: 900,
         });
         const confirmParsed = JSON.parse(rawConfirm);
         if (confirmParsed.is_duplicate === true) {
@@ -224,6 +277,7 @@ async function runGroqFallbackDedup(repo, issue, candidates) {
     duplicateNumbers: confirmedDuplicates,
     relatedNumbers: Array.from(related).filter((n) => !confirmedDuplicates.includes(n)).slice(0, 5),
     reason: reasons.join(' '),
+    failedBatches,
   };
 }
 
@@ -352,6 +406,10 @@ async function run() {
     duplicateNumbers = res.duplicateNumbers;
     relatedNumbers = res.relatedNumbers;
     dedupReason = res.reason;
+    if (res.failedBatches > 0 && duplicateNumbers.length === 0 && !dedupReason) {
+      dedupSource = 'groq-rate-limited';
+      dedupReason = `Duplicate screening partially hit LLM rate limits (${res.failedBatches} batch(es) failed); re-run this workflow to retry.`;
+    }
   } else {
     dedupSource = 'skipped-no-llm-key';
     console.warn('[publish-issue-analysis] Neither plugin output nor GROQ_API_KEY available for dedup.');

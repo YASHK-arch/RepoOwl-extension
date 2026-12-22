@@ -10,12 +10,11 @@
 const EXCLUDE_PATH_PATTERN =
   /(^|\/)(node_modules|dist|build|coverage|\.git|__pycache__|plugins)\/|package-lock\.json|yarn\.lock|pnpm-lock\.yaml|\.(png|jpe?g|gif|webp|svg|ico|woff2?|ttf|eot|pdf|zip|mp4|mov|webm|pyc)$/i;
 
-const MAX_TREE_PATHS = 500;
+const MAX_TREE_PATHS = 180;
 
 export const DEFAULT_GROQ_MODELS = [
   'openai/gpt-oss-120b',
   'qwen/qwen3.8-27b',
-  'qwen/qwen3.6-27b',
   'openai/gpt-oss-20b',
 ];
 
