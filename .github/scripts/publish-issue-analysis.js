@@ -458,7 +458,7 @@ async function run() {
   // 3. Persist directly on GitHub (zero external DB)
   await upsertAnalysisComment(REPOSITORY, ISSUE_NUMBER, payload);
 
-  const labelsToApply = [...awareness.contextual_labels];
+  const labelsToApply = awareness.contextual_labels.slice(0, 1);
   if (payload.is_duplicate) labelsToApply.push('duplicate');
   await applyLabels(REPOSITORY, ISSUE_NUMBER, labelsToApply);
 

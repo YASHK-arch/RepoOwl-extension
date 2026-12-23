@@ -242,7 +242,7 @@ export async function analyzeCodebaseAwareness({
     '1. Up to 8 exact file paths from the tree most likely to be affected.',
     '2. Up to 4 concise functional component names.',
     '3. A 1-2 sentence root-cause hypothesis grounded strictly in the issue and paths.',
-    '4. Up to 3 meaningful contextual labels (lowercase, hyphen-separated, 1-3 words; avoid generic words like "bug", "issue", "error").',
+    '4. Exactly 1 most relevant contextual label (lowercase, hyphen-separated, 1-3 words; avoid generic words like "bug", "issue", "error").',
     'Respond ONLY with valid JSON matching:',
     '{ "affected_files": string[], "components": string[], "root_cause_hypothesis": string, "contextual_labels": string[] }',
   ].join('\n');
@@ -280,7 +280,7 @@ export async function analyzeCodebaseAwareness({
       ? parsed.contextual_labels
           .map((l) => String(l).trim().toLowerCase().replace(/\s+/g, '-'))
           .filter(Boolean)
-          .slice(0, 3)
+          .slice(0, 1)
       : [];
 
     return {
