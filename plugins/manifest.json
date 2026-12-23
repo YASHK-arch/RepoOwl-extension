@@ -36,9 +36,11 @@
     },
     {
       "id": "turing-agent-lite",
-      "type": "cross-repo-plugin",
-      "mode": "cross-repo",
+      "type": "repoowl-plugin",
+      "core_repository": "Turing-agent/RepoOwl-core",
       "repository": "Turing-agent/Turing-agent-lite",
+      "package": "github:Turing-agent/Turing-agent-lite",
+      "install_cli": "npx github:Turing-agent/Turing-agent-lite",
       "ref": "main",
       "plugin_manifest": "plugin.json",
       "local_dev_path_gitignored": "plugins/Turing-agent",
@@ -76,7 +78,7 @@
         "comment_marker": "<!-- turing-bot -->",
         "progress_marker": "<!-- turing-bot-progress -->",
         "reads_core_marker": "<!-- repoowl-analysis -->",
-        "notes": "Cross-repo plugin maintained independently at https://github.com/Turing-agent/Turing-agent-lite. Local plugins/Turing-agent/ directory is gitignored in RepoOwl-core. Delegates duplicate detection and cross-issue context to RepoOwl Core via tasks/repoowl_bridge.py."
+        "notes": "Modular plugin repo linked to RepoOwl-core so plugin source stays distributed outside the core repository (plugins/Turing-agent/ is gitignored). Repo initialization uses Turing-agent's own npm/npx CLI; duplicate detection and cross-issue context delegate to RepoOwl Core via tasks/repoowl_bridge.py."
       }
     }
   ]

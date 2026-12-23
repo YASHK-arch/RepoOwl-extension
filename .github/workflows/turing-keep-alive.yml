@@ -1,6 +1,6 @@
 name: Turing Backend Keep-Alive
 
-# Thin cross-repo connector calling Turing-agent/Turing-agent-lite keep-alive.
+# Internal RepoOwl-core -> Turing-agent-lite keep-alive link.
 # Safely no-ops if TURING_BACKEND_URL is not configured.
 
 on:

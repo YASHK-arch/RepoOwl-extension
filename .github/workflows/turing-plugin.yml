@@ -1,8 +1,9 @@
-name: Turing Agent Plugin Bridge
+name: Turing Agent Plugin Link
 
-# Thin cross-repo connector to Turing-agent/Turing-agent-lite.
-# The plugin source code is maintained independently in that repository and
-# plugins/Turing-agent/ is gitignored here.
+# Internal RepoOwl-core -> Turing-agent-lite plugin link.
+# Keeps Turing-agent source code distributed in Turing-agent/Turing-agent-lite
+# (plugins/Turing-agent/ is gitignored here). Not a replacement for
+# Turing-agent's own npm/npx repository initializer.
 #
 # Configure in Settings -> Secrets and variables -> Actions:
 #   - Variable or Secret: TURING_BACKEND_URL
