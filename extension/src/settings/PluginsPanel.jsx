@@ -141,7 +141,7 @@ export function PluginsPanel() {
           <div>
             <h2 className="ro-section-title" style={{ marginBottom: 4 }}>Turing-agent (Standalone Plugin)</h2>
             <p className="ro-section-desc" style={{ marginBottom: 0 }}>
-              Jira ticket intake, GitHub Discussions triage &amp; TinyFish live bug reproduction.
+              Jira ticket intake, GitHub Discussions triage &amp; self-hosted Crawl4AI live page inspection.
               Delegates duplicate detection &amp; cross-issue context to RepoOwl Core.
             </p>
           </div>

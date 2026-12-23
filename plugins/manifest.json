@@ -54,7 +54,7 @@
       "capabilities": [
         "jira-integration",
         "discussion-triage",
-        "tinyfish-live-bug-reproduction",
+        "crawl4ai-live-page-inspection",
         "automated-pr-resolution"
       ],
       "delegates_to_core": [

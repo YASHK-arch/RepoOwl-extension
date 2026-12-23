@@ -112,7 +112,7 @@ export function ModelConfig() {
           <h2 className="ro-section-title">Turing-Agent Plugin Backend URL (optional)</h2>
           <p className="ro-section-desc">
             Base URL for your independent <code>plugins/Turing-agent</code> deployment (used for
-            Jira, Discussions triage, and TinyFish live bug reproduction).
+            Jira, Discussions triage, and self-hosted Crawl4AI live page inspection).
           </p>
           <div className="ro-field">
             <input

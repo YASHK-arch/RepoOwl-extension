@@ -374,7 +374,7 @@ export function ConfigurationModal({ onClose, onComplete, initialConfig = {}, is
                   checked={Boolean(config.turingEnabled)}
                   onChange={(e) => setConfig({ ...config, turingEnabled: e.target.checked })}
                 />
-                Activate <strong>Turing-agent</strong> plugin (Jira, Discussions &amp; TinyFish repro)
+                Activate <strong>Turing-agent</strong> plugin (Jira, Discussions &amp; Crawl4AI inspection)
               </label>
 
               {config.turingEnabled && (
