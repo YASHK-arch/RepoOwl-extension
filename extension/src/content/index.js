@@ -68,6 +68,11 @@ function showUntrackedWarning() {
  * runs server-side inside org-owned GitHub Actions / plugin services and writes
  * verdicts directly onto GitHub comments & labels. The extension only reads and renders.
  */
+function cleanupInjectedBadges() {
+  document.querySelectorAll('[data-repoowl-badge]').forEach((el) => el.remove());
+  document.getElementById('repoowl-untracked-warning')?.remove();
+}
+
 async function bootstrap() {
   if (currentObserver) {
     currentObserver.disconnect();
@@ -75,6 +80,7 @@ async function bootstrap() {
   }
 
   const page = parseGitHubIssuesPage();
+  cleanupInjectedBadges();
   if (!page) return;
 
   injectContentStyles();
@@ -173,6 +179,8 @@ async function bootstrap() {
   fetchIssueInsight(page.repository.fullName, page.issueNumber)
     .then(({ data }) => {
       if (!data) return;
+      const expected = `/${page.repository.fullName}/issues/${page.issueNumber}`;
+      if (window.location.pathname.replace(/\/+$/, '') !== expected) return;
       liveInsights.byNumber.set(page.issueNumber, data);
       liveInsights.byId.set(page.issueNumber, data);
       document.querySelectorAll('[data-repoowl-badge]').forEach((el) => el.remove());

@@ -61,6 +61,12 @@ export function injectIssueDetailBadge(issueNumber, status, onBadgeClick) {
   target.appendChild(badge);
 }
 
+function isOnIssueDetailUrl(repositoryFullName, issueNumber) {
+  const expected = `/${repositoryFullName}/issues/${issueNumber}`;
+  const path = window.location.pathname.replace(/\/+$/, '');
+  return path === expected;
+}
+
 export function observeIssueDetail(
   repositoryFullName,
   issueNumber,
@@ -74,6 +80,10 @@ export function observeIssueDetail(
   const observedRoot = roots[0] ?? document.body;
 
   const runScan = () => {
+    if (!isOnIssueDetailUrl(repositoryFullName, issueNumber)) {
+      document.querySelectorAll(`[${BADGE_ATTR}="${issueNumber}"]`).forEach((el) => el.remove());
+      return;
+    }
     const insight = insightsCache.byNumber.get(issueNumber);
     const isDuplicate = insight?.is_processed === true && insight?.is_duplicate === true;
     const isSpam = insight?.is_processed === true && insight?.analysis_summary?.includes('[SPAM_DETECTED]');
