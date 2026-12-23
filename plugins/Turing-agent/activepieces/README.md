@@ -1,5 +1,13 @@
 # Activepieces Workflow Manager (Turing-agent)
 
+> **Recommended \$0/month, Zero-Laptop Setup:** You do **not** need to host Activepieces at all for GitHub Discussions or Jira webhooks.
+> - **GitHub Events (all 4 branches):** runs 24/7 directly inside GitHub Actions via [`.github/workflows/turing-plugin.yml`](../../../.github/workflows/turing-plugin.yml) + [`.github/scripts/turing-orchestrator.js`](../../../.github/scripts/turing-orchestrator.js) (free & unlimited on public repos).
+> - **Keep-Alive Ping:** runs 24/7 via [`.github/workflows/turing-keep-alive.yml`](../../../.github/workflows/turing-keep-alive.yml).
+> - **Jira Webhooks:** point Jira directly to `https://<your-render-url>/jira/webhook` (implemented natively in `plugins/Turing-agent/main.py`).
+> - Set repository variable `TURING_BACKEND_URL` (e.g. your Render Free URL) and optional secret `TURING_GITHUB_TOKEN` (if you want replies/PRs authored by `@Turing-agent`).
+>
+> Use the **Activepieces Docker stack below** only if you want a visual self-hosted flow builder (for example, on an Oracle Cloud Always Free VM or \$5/mo VPS) or want to wire extra third-party apps later.
+
 Self-hosted **Activepieces Community Edition (`v0.95.0`)** replaces **n8n Cloud** as the workflow manager for `plugins/Turing-agent`, giving you **unlimited workflow executions** with no free-tier execution cap.
 
 ## Why Docker Compose instead of cloning the full `activepieces` monorepo?

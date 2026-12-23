@@ -56,11 +56,15 @@
       "config_env": [
         "TURING_BACKEND_URL",
         "TURING_WEBHOOK_SECRET",
+        "TURING_GITHUB_TOKEN",
         "ACTIVEPIECES_GITHUB_WEBHOOK_URL"
       ],
       "workflow_manager": {
-        "engine": "activepieces",
-        "version": "0.95.0",
+        "default_engine": "github-actions",
+        "orchestrator": ".github/scripts/turing-orchestrator.js",
+        "keep_alive_workflow": ".github/workflows/turing-keep-alive.yml",
+        "optional_self_hosted_engine": "activepieces",
+        "optional_self_hosted_version": "0.95.0",
         "compose_path": "plugins/Turing-agent/activepieces/docker-compose.yml",
         "flows_dir": "plugins/Turing-agent/activepieces/flows"
       },

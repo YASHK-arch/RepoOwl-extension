@@ -216,9 +216,21 @@ Contributors can interact live with Turing by commenting in the discussion. The 
 
 ---
 
-## 🛠️ 4. Activepieces Workflow Reference (Unlimited Executions)
+## 🛠️ 4. Zero-Cost Cloud Orchestration (Recommended — GitHub Actions + Render Free)
 
-Workflow orchestration has migrated from n8n Cloud to self-hosted **Activepieces Community Edition (`v0.95.0`)** inside [`activepieces/`](activepieces/README.md):
+To keep Turing-Agent running **24/7 with your laptop off at \$0/month**:
+1. Deploy the FastAPI backend to **Render Free** using [`render.yaml`](render.yaml) (or keep your existing Render service).
+2. In your GitHub repository **Settings → Secrets and variables → Actions**, add:
+   - **Variable** `TURING_BACKEND_URL` = `https://your-service.onrender.com`
+   - **Secret** `TURING_GITHUB_TOKEN` *(optional)* = PAT for `@Turing-agent` so comments/PRs post under the bot account (otherwise built-in `GITHUB_TOKEN` is used).
+   - **Secret** `TURING_WEBHOOK_SECRET` *(optional)* = shared secret header `X-Turing-Secret`.
+3. [`.github/workflows/turing-plugin.yml`](../../.github/workflows/turing-plugin.yml) runs all 4 branches natively via [`.github/scripts/turing-orchestrator.js`](../../.github/scripts/turing-orchestrator.js) (new discussion triage + correlation reply, `@Turing` chat, `approved` issue/PR resolution, and `RW` issue creation), with automatic cold-start retries.
+4. [`.github/workflows/turing-keep-alive.yml`](../../.github/workflows/turing-keep-alive.yml) pings the backend on a 10-minute cron to reduce Render Free sleep.
+5. For **Jira**, point Jira webhooks directly to `https://your-service.onrender.com/jira/webhook` (no middleware server needed).
+
+### Optional: Self-Hosted Activepieces (Visual Flow Builder)
+
+If you prefer a visual workflow editor (e.g. on an Oracle Always Free VM or \$5/mo VPS), self-hosted **Activepieces Community Edition (`v0.95.0`)** is configured inside [`activepieces/`](activepieces/README.md):
 - [`activepieces/flows/turing-github-events.json`](activepieces/flows/turing-github-events.json): 4-branch `EXECUTE_ALL_MATCH` router handling discussion creation, `@Turing` chat, maintainer `approved` PR resolution, and `RW` issue creation.
 - [`activepieces/flows/turing-jira-events.json`](activepieces/flows/turing-jira-events.json): Jira webhook bridge forwarding to `/jira/webhook`.
 - [`activepieces/flows/turing-keep-alive.json`](activepieces/flows/turing-keep-alive.json): 10-minute keep-alive schedule pinging the backend.
