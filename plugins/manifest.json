@@ -35,14 +35,20 @@
       }
     },
     {
-      "id": "turing-agent",
-      "type": "external-service",
-      "path": "plugins/Turing-agent",
-      "upstream": "https://github.com/Turing-agent/Turing-agent.git",
+      "id": "turing-agent-lite",
+      "type": "cross-repo-plugin",
+      "mode": "cross-repo",
+      "repository": "Turing-agent/Turing-agent-lite",
+      "ref": "main",
+      "plugin_manifest": "plugin.json",
+      "local_dev_path_gitignored": "plugins/Turing-agent",
+      "upstream": "https://github.com/Turing-agent/Turing-agent-lite.git",
       "enabled": true,
       "independent": true,
       "triggers": ["discussion.created", "discussion_comment.created", "workflow_dispatch"],
       "workflow": ".github/workflows/turing-plugin.yml",
+      "reusable_workflow": "Turing-agent/Turing-agent-lite/.github/workflows/turing-plugin.yml@main",
+      "keep_alive_workflow": "Turing-agent/Turing-agent-lite/.github/workflows/turing-keep-alive.yml@main",
       "capabilities": [
         "jira-integration",
         "discussion-triage",
@@ -61,17 +67,16 @@
       ],
       "workflow_manager": {
         "default_engine": "github-actions",
-        "orchestrator": ".github/scripts/turing-orchestrator.js",
-        "keep_alive_workflow": ".github/workflows/turing-keep-alive.yml",
+        "orchestrator": "Turing-agent/Turing-agent-lite/.github/scripts/turing-orchestrator.js",
+        "keep_alive_workflow": "Turing-agent/Turing-agent-lite/.github/workflows/turing-keep-alive.yml@main",
         "optional_self_hosted_engine": "activepieces",
-        "optional_self_hosted_version": "0.95.0",
-        "compose_path": "plugins/Turing-agent/activepieces/docker-compose.yml",
-        "flows_dir": "plugins/Turing-agent/activepieces/flows"
+        "optional_self_hosted_version": "0.95.0"
       },
       "contract": {
         "comment_marker": "<!-- turing-bot -->",
+        "progress_marker": "<!-- turing-bot-progress -->",
         "reads_core_marker": "<!-- repoowl-analysis -->",
-        "notes": "Standalone WIP plugin tracked in this monorepo (upstream .git detached). Delegates duplicate detection and cross-issue context to RepoOwl Core via tasks/repoowl_bridge.py."
+        "notes": "Cross-repo plugin maintained independently at https://github.com/Turing-agent/Turing-agent-lite. Local plugins/Turing-agent/ directory is gitignored in RepoOwl-core. Delegates duplicate detection and cross-issue context to RepoOwl Core via tasks/repoowl_bridge.py."
       }
     }
   ]

@@ -38,6 +38,10 @@ yarn-error.log*
 # Node modules
 node_modules/
 
+# External cross-repo plugins (maintained in standalone repos)
+# Turing-agent-lite lives at https://github.com/Turing-agent/Turing-agent-lite
+plugins/Turing-agent/
+
 # OS generated files
 .DS_Store
 .DS_Store?

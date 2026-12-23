@@ -11,7 +11,12 @@
     },
     "turing_agent": {
       "enabled": true,
-      "path": "plugins/Turing-agent",
+      "mode": "cross-repo",
+      "repository": "Turing-agent/Turing-agent-lite",
+      "ref": "main",
+      "reusable_workflow": "Turing-agent/Turing-agent-lite/.github/workflows/turing-plugin.yml@main",
+      "keep_alive_workflow": "Turing-agent/Turing-agent-lite/.github/workflows/turing-keep-alive.yml@main",
+      "local_dev_path_gitignored": "plugins/Turing-agent",
       "independent": true
     }
   },

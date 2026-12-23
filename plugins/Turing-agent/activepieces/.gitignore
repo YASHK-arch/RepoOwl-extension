@@ -1,7 +1,0 @@
-# Local runtime data (never commit)
-.env
-.env.*
-!.env.example
-cache/
-postgres_data/
-redis_data/

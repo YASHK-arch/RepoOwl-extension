@@ -1,16 +1,14 @@
 name: Turing Agent Plugin Bridge
 
-# Zero-cost, always-on GitHub Actions orchestrator for plugins/Turing-agent.
-# Replaces n8n Cloud with zero servers to maintain and unlimited executions on
-# public repositories (2,000 free min/month on private repos).
+# Thin cross-repo connector to Turing-agent/Turing-agent-lite.
+# The plugin source code is maintained independently in that repository and
+# plugins/Turing-agent/ is gitignored here.
 #
-# Configuration (Repository Variables / Secrets):
-#   - TURING_BACKEND_URL              FastAPI backend base URL (e.g. Render Free URL)
-#   - TURING_WEBHOOK_SECRET           (optional) shared secret header X-Turing-Secret
-#   - TURING_GITHUB_TOKEN             (optional) bot PAT to post as @Turing-agent;
-#                                     falls back to built-in GITHUB_TOKEN if unset
-#   - ACTIVEPIECES_GITHUB_WEBHOOK_URL (optional) if set, forwards raw events to a
-#                                     self-hosted Activepieces instance instead
+# Configure in Settings -> Secrets and variables -> Actions:
+#   - Variable or Secret: TURING_BACKEND_URL
+#   - Optional Secret:    TURING_GITHUB_TOKEN
+#   - Optional Secret:    TURING_WEBHOOK_SECRET
+#   - Optional Var/Sec:   ACTIVEPIECES_GITHUB_WEBHOOK_URL
 
 on:
   discussion:
@@ -25,58 +23,20 @@ on:
         default: 'health'
         type: string
 
-permissions:
-  contents: read
-  issues: write
-  pull-requests: write
-  discussions: write
-
-concurrency:
-  group: turing-${{ github.event.discussion.number || github.run_id }}
-  cancel-in-progress: false
-
 jobs:
-  orchestrate-turing:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    env:
-      ACTIVEPIECES_GITHUB_WEBHOOK_URL: ${{ vars.ACTIVEPIECES_GITHUB_WEBHOOK_URL || secrets.ACTIVEPIECES_GITHUB_WEBHOOK_URL }}
-      TURING_BACKEND_URL: ${{ vars.TURING_BACKEND_URL || secrets.TURING_BACKEND_URL }}
+  turing-plugin:
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+      discussions: write
+    uses: Turing-agent/Turing-agent-lite/.github/workflows/turing-plugin.yml@main
+    with:
+      backend_url: ${{ vars.TURING_BACKEND_URL }}
+      activepieces_webhook_url: ${{ vars.ACTIVEPIECES_GITHUB_WEBHOOK_URL }}
+      dispatch_event_type: ${{ github.event.inputs.event_type || 'health' }}
+    secrets:
+      TURING_BACKEND_URL: ${{ secrets.TURING_BACKEND_URL }}
       TURING_WEBHOOK_SECRET: ${{ secrets.TURING_WEBHOOK_SECRET }}
       TURING_GITHUB_TOKEN: ${{ secrets.TURING_GITHUB_TOKEN }}
-      GITHUB_TOKEN: ${{ github.token }}
-      DISPATCH_EVENT_TYPE: ${{ github.event.inputs.event_type || 'health' }}
-
-    steps:
-      - name: Skip if neither backend nor Activepieces webhook is configured
-        if: env.ACTIVEPIECES_GITHUB_WEBHOOK_URL == '' && env.TURING_BACKEND_URL == ''
-        run: echo "Neither TURING_BACKEND_URL nor ACTIVEPIECES_GITHUB_WEBHOOK_URL is set — Turing-agent bridge skipped."
-
-      - name: Forward raw GitHub event to optional Activepieces webhook
-        if: env.ACTIVEPIECES_GITHUB_WEBHOOK_URL != '' && (github.event_name == 'discussion' || (github.event_name == 'discussion_comment' && github.event.sender.type != 'Bot'))
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-        run: |
-          curl -sfS -X POST "$ACTIVEPIECES_GITHUB_WEBHOOK_URL" \
-            -H "Content-Type: application/json" \
-            -H "X-GitHub-Event: $EVENT_NAME" \
-            -H "X-Turing-Secret: ${TURING_WEBHOOK_SECRET}" \
-            --data-binary @"$GITHUB_EVENT_PATH"
-
-      - name: Checkout repository (native zero-cost orchestrator)
-        if: env.ACTIVEPIECES_GITHUB_WEBHOOK_URL == '' && env.TURING_BACKEND_URL != ''
-        uses: actions/checkout@v4
-        with:
-          sparse-checkout: |
-            .github/scripts/turing-orchestrator.js
-          sparse-checkout-cone-mode: false
-
-      - name: Setup Node.js 20
-        if: env.ACTIVEPIECES_GITHUB_WEBHOOK_URL == '' && env.TURING_BACKEND_URL != ''
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-
-      - name: Run Turing-agent native orchestrator (all 4 branches)
-        if: env.ACTIVEPIECES_GITHUB_WEBHOOK_URL == '' && env.TURING_BACKEND_URL != ''
-        run: node .github/scripts/turing-orchestrator.js
+      ACTIVEPIECES_GITHUB_WEBHOOK_URL: ${{ secrets.ACTIVEPIECES_GITHUB_WEBHOOK_URL }}

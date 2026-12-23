@@ -1,35 +1,19 @@
 name: Turing Backend Keep-Alive
 
-# Zero-cost scheduled ping to keep the Turing FastAPI backend (e.g. Render Free)
-# warm 24/7 with no laptop or external cron service required.
+# Thin cross-repo connector calling Turing-agent/Turing-agent-lite keep-alive.
 # Safely no-ops if TURING_BACKEND_URL is not configured.
-#
-# Note: GitHub Actions cron timing is best-effort (typically every 10-20 min)
-# and GitHub pauses scheduled workflows after 60 days without repo commits.
-# turing-orchestrator.js also retries once on Render cold-start 502/503/504.
 
 on:
   schedule:
     - cron: '*/10 * * * *'
   workflow_dispatch:
 
-permissions:
-  contents: read
-
 jobs:
-  ping-backend:
-    runs-on: ubuntu-latest
-    timeout-minutes: 2
-    env:
-      TURING_BACKEND_URL: ${{ vars.TURING_BACKEND_URL || secrets.TURING_BACKEND_URL }}
-
-    steps:
-      - name: Ping Turing backend if configured
-        run: |
-          if [ -z "$TURING_BACKEND_URL" ]; then
-            echo "TURING_BACKEND_URL is not set — keep-alive skipped."
-            exit 0
-          fi
-          BASE_URL="${TURING_BACKEND_URL%/}"
-          STATUS=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 25 "${BASE_URL}/" || echo "000")
-          echo "Keep-alive ping to ${BASE_URL}/ returned HTTP ${STATUS}"
+  keep-alive:
+    permissions:
+      contents: read
+    uses: Turing-agent/Turing-agent-lite/.github/workflows/turing-keep-alive.yml@main
+    with:
+      backend_url: ${{ vars.TURING_BACKEND_URL }}
+    secrets:
+      TURING_BACKEND_URL: ${{ secrets.TURING_BACKEND_URL }}
