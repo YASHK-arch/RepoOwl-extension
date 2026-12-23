@@ -317,9 +317,9 @@ flowchart TD
         J2[Comment: RW / approved / Hi Turing]
     end
 
-    subgraph n8n ["n8n Orchestration Engine"]
-        N[GitHub Trigger / Webhook Intake]
-        R{Route by Event Switch}
+    subgraph Activepieces ["Activepieces Orchestration Engine (Self-Hosted)"]
+        N[Webhook Intake]
+        R{Route by Event Router}
         N --> R
 
         R -->|New Bug Report| T1[POST /triage-discussion]
@@ -328,12 +328,11 @@ flowchart TD
         R -->|Turing Mention| C1[POST /chat-turing]
         C1 --> C2[Post AI Reply]
 
-        R -->|Maintainer Approved| M1[Create Repository Issue]
+        R -->|Maintainer Approved| M1[Reuse or Create Issue]
         M1 --> M2[POST /resolve-issue]
         M2 --> M3[Open Pull Request]
 
-        R -->|RW Command| W1[POST /consolidate-discussion]
-        W1 --> W2[Patch GitHub Issue]
+        R -->|RW Command| W1[POST /raise-issue-only]
     end
 
     subgraph Backend ["FastAPI Webhook Server (main.py)"]
@@ -396,8 +395,9 @@ flowchart TD
 | Sandbox provisioner | Docker container management, repo cloning | `tasks/docker_provisioner.py` |
 | Vision module | Video frame extraction, reproduction planning | `tasks/vision_module.py` |
 | React dashboard | Git DAG visualization, culprit investigation panel | `frontend/src/components/GitTimeSeriesDashboard.jsx` |
-| n8n GitHub workflow | GitHub webhook handling, routing, comment posting | `turing-agent-workflow.json` |
-| n8n invite workflow | Collaborator invitation acceptance | `accept-turing-invite-workflow.json` |
+| Activepieces stack | Self-hosted workflow manager (unlimited executions) | `activepieces/docker-compose.yml` |
+| Activepieces flows | GitHub Events, Jira Bridge, Keep-Alive, Accept Invite | `activepieces/flows/` |
+| Legacy n8n exports | Archived reference exports (replaced by Activepieces) | `turing-agent-workflow.json`, `accept-turing-invite-workflow.json` |
 
 ---
 
@@ -439,9 +439,14 @@ The repository includes a dedicated React 19 / TailwindCSS dashboard (`frontend/
 │   └── sync_upstream_issues.py        # Metadata sync helper
 ├── bin/
 │   └── turing.js                      # Universal NPX installer CLI
+├── activepieces/                      # Self-hosted Activepieces (unlimited executions)
+│   ├── docker-compose.yml             # app, worker, postgres, redis (v0.95.0)
+│   ├── .env.example                   # Environment template (no secrets)
+│   ├── setup.ps1 / setup.sh           # Secret generator & stack bootstrapper
+│   └── flows/                         # Importable schemaVersion 29 flow templates
 ├── main.py                            # FastAPI application & route orchestrator
-├── turing-agent-workflow.json        # n8n main workflow definition
-├── accept-turing-invite-workflow.json# n8n invite acceptance workflow
+├── turing-agent-workflow.json         # Legacy n8n export (reference)
+├── accept-turing-invite-workflow.json # Legacy n8n export (reference)
 ├── requirements.txt                  # Python dependencies
 ├── project_context.md                # Comprehensive technical specification
 ├── getting_started.md                # Detailed setup guide

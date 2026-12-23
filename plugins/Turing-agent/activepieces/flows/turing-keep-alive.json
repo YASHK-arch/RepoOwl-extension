@@ -1,0 +1,127 @@
+{
+  "name": "Turing-Agent: Backend Keep-Alive",
+  "summary": "Pings the Turing-agent FastAPI backend every 10 minutes to prevent free-tier sleep.",
+  "description": "Activepieces port of the Schedule Trigger (Keep Alive) branch from turing-agent-workflow.json.",
+  "pieces": [
+    "@activepieces/piece-schedule",
+    "@activepieces/piece-http"
+  ],
+  "flows": [
+    {
+      "displayName": "Turing-Agent: Backend Keep-Alive",
+      "trigger": {
+        "name": "trigger",
+        "displayName": "Every 10 Minutes (Keep Alive)",
+        "type": "PIECE_TRIGGER",
+        "valid": true,
+        "lastUpdatedDate": "2026-12-23T00:00:00Z",
+        "settings": {
+          "pieceName": "@activepieces/piece-schedule",
+          "pieceVersion": "0.1.30",
+          "triggerName": "every_x_minutes",
+          "propertySettings": {
+            "minutes": {
+              "type": "MANUAL"
+            }
+          },
+          "input": {
+            "minutes": 10
+          }
+        },
+        "nextAction": {
+          "name": "step_ping_backend",
+          "displayName": "Ping Turing Backend",
+          "type": "PIECE",
+          "valid": true,
+          "lastUpdatedDate": "2026-12-23T00:00:00Z",
+          "settings": {
+            "pieceName": "@activepieces/piece-http",
+            "pieceVersion": "0.13.8",
+            "actionName": "send_request",
+            "propertySettings": {
+              "method": {
+                "type": "MANUAL"
+              },
+              "url": {
+                "type": "MANUAL"
+              },
+              "headers": {
+                "type": "MANUAL"
+              },
+              "queryParams": {
+                "type": "MANUAL"
+              },
+              "authType": {
+                "type": "MANUAL"
+              },
+              "authFields": {
+                "type": "MANUAL"
+              },
+              "body_type": {
+                "type": "MANUAL"
+              },
+              "body": {
+                "type": "MANUAL"
+              },
+              "response_is_binary": {
+                "type": "MANUAL"
+              },
+              "use_proxy": {
+                "type": "MANUAL"
+              },
+              "proxy_settings": {
+                "type": "MANUAL"
+              },
+              "timeout": {
+                "type": "MANUAL"
+              },
+              "followRedirects": {
+                "type": "MANUAL"
+              },
+              "failureMode": {
+                "type": "MANUAL"
+              }
+            },
+            "input": {
+              "method": "GET",
+              "url": "https://turing-agent-backend.onrender.com/",
+              "headers": {},
+              "queryParams": {},
+              "authType": "NONE",
+              "authFields": {},
+              "body_type": "none",
+              "body": {},
+              "response_is_binary": false,
+              "use_proxy": false,
+              "proxy_settings": {},
+              "timeout": 15,
+              "followRedirects": false,
+              "failureMode": "continue_all"
+            },
+            "errorHandlingOptions": {
+              "continueOnFailure": {
+                "value": false
+              },
+              "retryOnFailure": {
+                "value": false
+              }
+            }
+          }
+        }
+      },
+      "valid": true,
+      "schemaVersion": "29",
+      "notes": []
+    }
+  ],
+  "tags": [],
+  "blogUrl": "",
+  "metadata": {
+    "externalId": "turing-keep-alive",
+    "managedBy": "plugins/Turing-agent/activepieces"
+  },
+  "author": "Turing-agent",
+  "categories": [],
+  "type": "SHARED",
+  "status": "PUBLISHED"
+}

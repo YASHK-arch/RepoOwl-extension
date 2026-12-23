@@ -1,25 +1,22 @@
-<#
+﻿<#
 .SYNOPSIS
     Turing-Agent Instant Collaborator Invite & Auto-Accept for PowerShell
 
 .DESCRIPTION
     Invites 'Turing-agent' as Admin to the current GitHub repository using the GitHub CLI (gh),
-    then immediately invokes the n8n webhook to automatically accept the invitation.
+    then immediately invokes the Activepieces sync webhook to automatically accept the invitation.
 
 .EXAMPLE
     # In PowerShell:
+    $env:ACTIVEPIECES_ACCEPT_INVITE_WEBHOOK_URL = "http://localhost:8080/api/v1/webhooks/<flowId>/sync"
     . .\scripts\invite_turing.ps1
     Invite-Turing
 #>
 
 function Invite-Turing {
     param (
-        [string]$WebhookUrl = $env:TURING_N8N_INVITE_WEBHOOK
+        [string]$WebhookUrl = $(if ($env:ACTIVEPIECES_ACCEPT_INVITE_WEBHOOK_URL) { $env:ACTIVEPIECES_ACCEPT_INVITE_WEBHOOK_URL } else { $env:TURING_INVITE_WEBHOOK })
     )
-
-    if (-not $WebhookUrl) {
-        $WebhookUrl = "https://turing.app.n8n.cloud/webhook/accept-turing-invite"
-    }
 
     # 1. Check gh CLI
     if (-not (Get-Command gh -ErrorAction SilentlyContinue)) {
@@ -62,19 +59,19 @@ function Invite-Turing {
         }
 
         Write-Host "⚡ [Turing-Agent] Invitation dispatched. Triggering instant auto-accept..." -ForegroundColor Yellow
-
-    # 4. Trigger n8n webhook
-    if ($WebhookUrl -ne "https://your-n8n-instance.com/webhook/accept-turing-invite") {
-        try {
-            Invoke-RestMethod -Uri $WebhookUrl -Method Get -TimeoutSec 10 | Out-Null
-        } catch {
-            Write-Warning "Could not reach webhook URL ($WebhookUrl): $_"
-        }
-    } else {
-        Write-Warning "TURING_N8N_INVITE_WEBHOOK is set to the default placeholder. Please configure your actual n8n Webhook URL."
     }
 
-    Write-Host "✅ [Turing-Agent] Turing-agent has accepted the invitation and is now an Admin on $repo!" -ForegroundColor Green
+    # 4. Trigger Activepieces sync webhook
+    if ($WebhookUrl) {
+        try {
+            Invoke-RestMethod -Uri $WebhookUrl -Method Post -TimeoutSec 30 | Out-Null
+            Write-Host "✅ [Turing-Agent] Auto-accept webhook triggered for $repo." -ForegroundColor Green
+        } catch {
+            Write-Warning "Could not reach Activepieces webhook URL ($WebhookUrl): $_"
+        }
+    } else {
+        Write-Warning "ACTIVEPIECES_ACCEPT_INVITE_WEBHOOK_URL (or TURING_INVITE_WEBHOOK) is not set. Run sync_activepieces_flows.py and export the printed /sync webhook URL."
+    }
 }
 
 # Alias for ease of use

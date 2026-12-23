@@ -4,8 +4,10 @@ name: Turing Agent Plugin Bridge
 # Jira integration, TinyFish live bug reproduction, automated PR resolution)
 # to the core repository via opt-in webhook dispatch.
 #
-# Configure repository variable/secret TURING_BACKEND_URL (e.g. Render URL)
-# to enable forwarding. If unset, this workflow safely no-ops.
+# Configure repository variable/secret ACTIVEPIECES_GITHUB_WEBHOOK_URL
+# (recommended — routes events through self-hosted Activepieces with unlimited
+# executions) OR TURING_BACKEND_URL (direct FastAPI forwarding). If neither is
+# set, this workflow safely no-ops.
 
 on:
   discussion:
@@ -29,16 +31,28 @@ jobs:
   forward-to-turing:
     runs-on: ubuntu-latest
     env:
+      ACTIVEPIECES_GITHUB_WEBHOOK_URL: ${{ vars.ACTIVEPIECES_GITHUB_WEBHOOK_URL || secrets.ACTIVEPIECES_GITHUB_WEBHOOK_URL }}
       TURING_BACKEND_URL: ${{ vars.TURING_BACKEND_URL || secrets.TURING_BACKEND_URL }}
       TURING_WEBHOOK_SECRET: ${{ secrets.TURING_WEBHOOK_SECRET }}
 
     steps:
-      - name: Skip if Turing plugin backend is not configured
-        if: env.TURING_BACKEND_URL == ''
-        run: echo "TURING_BACKEND_URL is not set — Turing-agent plugin bridge skipped."
+      - name: Skip if neither Activepieces nor Turing backend is configured
+        if: env.ACTIVEPIECES_GITHUB_WEBHOOK_URL == '' && env.TURING_BACKEND_URL == ''
+        run: echo "Neither ACTIVEPIECES_GITHUB_WEBHOOK_URL nor TURING_BACKEND_URL is set — Turing-agent plugin bridge skipped."
+
+      - name: Forward raw GitHub event to Activepieces webhook
+        if: env.ACTIVEPIECES_GITHUB_WEBHOOK_URL != '' && (github.event_name == 'discussion' || (github.event_name == 'discussion_comment' && github.event.sender.type != 'Bot'))
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          curl -sfS -X POST "$ACTIVEPIECES_GITHUB_WEBHOOK_URL" \
+            -H "Content-Type: application/json" \
+            -H "X-GitHub-Event: $EVENT_NAME" \
+            -H "X-Turing-Secret: ${TURING_WEBHOOK_SECRET}" \
+            --data-binary @"$GITHUB_EVENT_PATH"
 
       - name: Forward discussion event to Turing-agent plugin
-        if: env.TURING_BACKEND_URL != '' && github.event_name == 'discussion'
+        if: env.ACTIVEPIECES_GITHUB_WEBHOOK_URL == '' && env.TURING_BACKEND_URL != '' && github.event_name == 'discussion'
         env:
           DISC_TITLE: ${{ github.event.discussion.title }}
           DISC_BODY: ${{ github.event.discussion.body }}
@@ -62,7 +76,7 @@ jobs:
             -d "$PAYLOAD"
 
       - name: Forward discussion comment to Turing-agent plugin
-        if: env.TURING_BACKEND_URL != '' && github.event_name == 'discussion_comment' && github.event.sender.type != 'Bot'
+        if: env.ACTIVEPIECES_GITHUB_WEBHOOK_URL == '' && env.TURING_BACKEND_URL != '' && github.event_name == 'discussion_comment' && github.event.sender.type != 'Bot'
         env:
           DISC_TITLE: ${{ github.event.discussion.title }}
           DISC_BODY: ${{ github.event.discussion.body }}

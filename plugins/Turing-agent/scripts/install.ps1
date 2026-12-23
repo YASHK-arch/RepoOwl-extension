@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Turing-Agent 1-Command Universal Repository Installer (PowerShell)
 
@@ -7,8 +7,8 @@
     1. Verifies GitHub CLI ('gh') authentication.
     2. Enables GitHub Discussions on the repository.
     3. Invites 'Turing-agent' as Admin collaborator.
-    4. Automatically accepts the invitation via the cloud webhook.
-    5. Configures the repository webhook to stream discussion events to Turing.
+    4. Automatically accepts the invitation via the Activepieces sync webhook (if configured).
+    5. Configures the repository webhook to stream discussion events to Activepieces (if configured).
 
 .EXAMPLE
     # Run directly from the web inside any local repository:
@@ -20,8 +20,8 @@
 
 param (
     [string]$Repo = "",
-    [string]$InviteWebhook = "https://turing.app.n8n.cloud/webhook/accept-turing-invite",
-    [string]$EventsWebhook = "https://turing.app.n8n.cloud/webhook/github-events"
+    [string]$InviteWebhook = $env:ACTIVEPIECES_ACCEPT_INVITE_WEBHOOK_URL,
+    [string]$EventsWebhook = $env:ACTIVEPIECES_GITHUB_WEBHOOK_URL
 )
 
 Write-Host @"
@@ -99,36 +99,44 @@ if ($LASTEXITCODE -eq 0 -and $isCollab) {
 }
 
 # 5. Trigger Instant Auto-Accept Webhook
-Write-Host "3/4 ⚡ Triggering cloud auto-accept webhook..." -ForegroundColor Yellow
-try {
-    $res = Invoke-RestMethod -Uri $InviteWebhook -Method Post -TimeoutSec 15
-    Start-Sleep -Seconds 2
-    Write-Host "    ✓ Invitation accepted! Turing-agent is now an Admin on $Repo." -ForegroundColor Green
-} catch {
-    Write-Host "    ⚠️ Auto-accept webhook pinged. Verify collaborator acceptance on GitHub." -ForegroundColor Yellow
+Write-Host "3/4 ⚡ Triggering Activepieces auto-accept webhook..." -ForegroundColor Yellow
+if ($InviteWebhook) {
+    try {
+        $res = Invoke-RestMethod -Uri $InviteWebhook -Method Post -TimeoutSec 30
+        Start-Sleep -Seconds 2
+        Write-Host "    ✓ Invitation auto-accept webhook invoked for $Repo." -ForegroundColor Green
+    } catch {
+        Write-Host "    ⚠️ Auto-accept webhook failed ($InviteWebhook): $_" -ForegroundColor Yellow
+    }
+} else {
+    Write-Host "    ℹ ACTIVEPIECES_ACCEPT_INVITE_WEBHOOK_URL not set — accept the invite or run sync_activepieces_flows.py first." -ForegroundColor Gray
 }
 
 # 6. Register GitHub Events Webhook
 Write-Host "4/4 🔗 Configuring repository webhook for discussion events..." -ForegroundColor Yellow
-# Check if webhook already exists
-$existingHooks = gh api "/repos/$Repo/hooks" --jq ".[].config.url" 2>$null
-if ($existingHooks -and ($existingHooks -contains $EventsWebhook)) {
-    Write-Host "    ✓ Webhook already configured for $EventsWebhook." -ForegroundColor Green
+if (-not $EventsWebhook) {
+    Write-Host "    ℹ ACTIVEPIECES_GITHUB_WEBHOOK_URL not set — skipping webhook registration." -ForegroundColor Gray
 } else {
-    $hookRes = gh api --method POST `
-        -H "Accept: application/vnd.github+json" `
-        "/repos/$Repo/hooks" `
-        -f name="web" `
-        -F "active=true" `
-        -F "events[]=discussion" `
-        -F "events[]=discussion_comment" `
-        -F "config[url]=$EventsWebhook" `
-        -F "config[content_type]=json" 2>&1
-
-    if ($LASTEXITCODE -eq 0) {
-        Write-Host "    ✓ Webhook successfully registered ($EventsWebhook)." -ForegroundColor Green
+    # Check if webhook already exists
+    $existingHooks = gh api "/repos/$Repo/hooks" --jq ".[].config.url" 2>$null
+    if ($existingHooks -and ($existingHooks -contains $EventsWebhook)) {
+        Write-Host "    ✓ Webhook already configured for $EventsWebhook." -ForegroundColor Green
     } else {
-        Write-Host "    ⚠️ Webhook creation returned: $hookRes" -ForegroundColor Yellow
+        $hookRes = gh api --method POST `
+            -H "Accept: application/vnd.github+json" `
+            "/repos/$Repo/hooks" `
+            -f name="web" `
+            -F "active=true" `
+            -F "events[]=discussion" `
+            -F "events[]=discussion_comment" `
+            -F "config[url]=$EventsWebhook" `
+            -F "config[content_type]=json" 2>&1
+
+        if ($LASTEXITCODE -eq 0) {
+            Write-Host "    ✓ Webhook successfully registered ($EventsWebhook)." -ForegroundColor Green
+        } else {
+            Write-Host "    ⚠️ Webhook creation returned: $hookRes" -ForegroundColor Yellow
+        }
     }
 }
 
@@ -138,7 +146,7 @@ Write-Host @"
    🎉 Turing-Agent is now fully active on $Repo!
 ================================================================
 ✨ What happens next:
-  1. Open a new Discussion in $Repo:
+  1. Open a new Discussion in ${Repo}:
      -> Turing immediately reacts with 👀, posts maintainer validation,
         and generates a TinyFish cross-issue correlation report.
   2. Ask questions or tag @Turing-agent in comments:

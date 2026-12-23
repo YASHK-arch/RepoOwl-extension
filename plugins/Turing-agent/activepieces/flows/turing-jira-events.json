@@ -1,0 +1,136 @@
+{
+  "name": "Turing-Agent: Jira Events Bridge",
+  "summary": "Forwards Jira webhook events directly to Turing-agent /jira/webhook.",
+  "description": "Activepieces port of the Jira Webhook branch from turing-agent-workflow.json.",
+  "pieces": [
+    "@activepieces/piece-webhook",
+    "@activepieces/piece-http"
+  ],
+  "flows": [
+    {
+      "displayName": "Turing-Agent: Jira Events Bridge",
+      "trigger": {
+        "name": "trigger",
+        "displayName": "Jira Events Webhook",
+        "type": "PIECE_TRIGGER",
+        "valid": true,
+        "lastUpdatedDate": "2026-12-23T00:00:00Z",
+        "settings": {
+          "pieceName": "@activepieces/piece-webhook",
+          "pieceVersion": "0.3.1",
+          "triggerName": "catch_webhook",
+          "propertySettings": {
+            "authType": {
+              "type": "MANUAL"
+            },
+            "authFields": {
+              "type": "MANUAL"
+            }
+          },
+          "input": {
+            "authType": "none",
+            "authFields": {}
+          }
+        },
+        "nextAction": {
+          "name": "step_forward_jira",
+          "displayName": "Forward to Jira Backend Webhook",
+          "type": "PIECE",
+          "valid": true,
+          "lastUpdatedDate": "2026-12-23T00:00:00Z",
+          "settings": {
+            "pieceName": "@activepieces/piece-http",
+            "pieceVersion": "0.13.8",
+            "actionName": "send_request",
+            "propertySettings": {
+              "method": {
+                "type": "MANUAL"
+              },
+              "url": {
+                "type": "MANUAL"
+              },
+              "headers": {
+                "type": "MANUAL"
+              },
+              "queryParams": {
+                "type": "MANUAL"
+              },
+              "authType": {
+                "type": "MANUAL"
+              },
+              "authFields": {
+                "type": "MANUAL"
+              },
+              "body_type": {
+                "type": "MANUAL"
+              },
+              "body": {
+                "type": "MANUAL"
+              },
+              "response_is_binary": {
+                "type": "MANUAL"
+              },
+              "use_proxy": {
+                "type": "MANUAL"
+              },
+              "proxy_settings": {
+                "type": "MANUAL"
+              },
+              "timeout": {
+                "type": "MANUAL"
+              },
+              "followRedirects": {
+                "type": "MANUAL"
+              },
+              "failureMode": {
+                "type": "MANUAL"
+              }
+            },
+            "input": {
+              "method": "POST",
+              "url": "https://turing-agent-backend.onrender.com/jira/webhook",
+              "headers": {
+                "Content-Type": "application/json",
+                "User-Agent": "Turing-activepieces-bridge"
+              },
+              "queryParams": {},
+              "authType": "NONE",
+              "authFields": {},
+              "body_type": "json",
+              "body": {
+                "data": "{{trigger['body']}}"
+              },
+              "response_is_binary": false,
+              "use_proxy": false,
+              "proxy_settings": {},
+              "timeout": 60,
+              "followRedirects": false,
+              "failureMode": "continue_none"
+            },
+            "errorHandlingOptions": {
+              "continueOnFailure": {
+                "value": false
+              },
+              "retryOnFailure": {
+                "value": false
+              }
+            }
+          }
+        }
+      },
+      "valid": true,
+      "schemaVersion": "29",
+      "notes": []
+    }
+  ],
+  "tags": [],
+  "blogUrl": "",
+  "metadata": {
+    "externalId": "turing-jira-events",
+    "managedBy": "plugins/Turing-agent/activepieces"
+  },
+  "author": "Turing-agent",
+  "categories": [],
+  "type": "SHARED",
+  "status": "PUBLISHED"
+}

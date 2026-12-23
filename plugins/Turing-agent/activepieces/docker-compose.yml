@@ -1,0 +1,97 @@
+# Self-hosted Activepieces Community Edition (v0.95.0) for Turing-agent
+# Replaces n8n Cloud to provide unlimited workflow executions with no SaaS cap.
+# Official source: https://github.com/activepieces/activepieces
+#
+# Quick start:
+#   PowerShell: .\setup.ps1
+#   Bash:       ./setup.sh
+
+services:
+  app:
+    image: ghcr.io/activepieces/activepieces:0.95.0
+    container_name: turing-activepieces-app
+    restart: unless-stopped
+    ports:
+      - "${AP_PORT:-8080}:80"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      - AP_CONTAINER_TYPE=APP
+    volumes:
+      - ./cache:/usr/src/app/cache
+    networks:
+      - activepieces
+
+  worker:
+    image: ghcr.io/activepieces/activepieces:0.95.0
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_started
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      - AP_CONTAINER_TYPE=WORKER
+    # Allows in-flight flows to finish gracefully on stop: AP_FLOW_TIMEOUT_SECONDS + 105s.
+    stop_grace_period: 705s
+    deploy:
+      # Official compose defaults to 5 replicas; 1 is lightweight for local/dev hosts.
+      # Raise to 2-5 on a dedicated VPS for higher concurrent webhook throughput.
+      replicas: 1
+    volumes:
+      - ./cache:/usr/src/app/cache
+    networks:
+      - activepieces
+
+  postgres:
+    image: pgvector/pgvector:0.8.0-pg14
+    container_name: turing-activepieces-postgres
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      - POSTGRES_DB=${AP_POSTGRES_DATABASE}
+      - POSTGRES_PASSWORD=${AP_POSTGRES_PASSWORD}
+      - POSTGRES_USER=${AP_POSTGRES_USERNAME}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${AP_POSTGRES_USERNAME:-postgres} -d ${AP_POSTGRES_DATABASE:-activepieces}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - activepieces
+
+  redis:
+    image: redis:7.0.7
+    container_name: turing-activepieces-redis
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    volumes:
+      - redis_data:/data
+    networks:
+      - activepieces
+
+volumes:
+  postgres_data:
+  redis_data:
+
+networks:
+  activepieces:

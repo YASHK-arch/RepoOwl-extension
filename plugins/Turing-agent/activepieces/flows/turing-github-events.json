@@ -1,0 +1,891 @@
+{
+  "name": "Turing-Agent: GitHub Events",
+  "summary": "Handles GitHub discussion creation, @Turing chat, maintainer approval PR flow, and RW issue creation.",
+  "description": "Activepieces port of turing-agent-workflow.json (GitHub Events 4-branch router).",
+  "pieces": [
+    "@activepieces/piece-webhook",
+    "@activepieces/piece-http"
+  ],
+  "flows": [
+    {
+      "displayName": "Turing-Agent: GitHub Events",
+      "trigger": {
+        "name": "trigger",
+        "displayName": "GitHub Events Webhook",
+        "type": "PIECE_TRIGGER",
+        "valid": true,
+        "lastUpdatedDate": "2026-12-23T00:00:00Z",
+        "settings": {
+          "pieceName": "@activepieces/piece-webhook",
+          "pieceVersion": "0.3.1",
+          "triggerName": "catch_webhook",
+          "propertySettings": {
+            "authType": {
+              "type": "MANUAL"
+            },
+            "authFields": {
+              "type": "MANUAL"
+            }
+          },
+          "input": {
+            "authType": "none",
+            "authFields": {}
+          }
+        },
+        "nextAction": {
+          "name": "step_config",
+          "displayName": "Normalize Event & Runtime Config",
+          "type": "CODE",
+          "valid": true,
+          "lastUpdatedDate": "2026-12-23T00:00:00Z",
+          "settings": {
+            "sourceCode": {
+              "packageJson": "{}",
+              "code": "export const code = async (inputs) => {\n  const rawHeaders = inputs.headers || {};\n  const headers = {};\n  for (const [k, v] of Object.entries(rawHeaders)) {\n    headers[String(k).toLowerCase()] = Array.isArray(v) ? String(v[0]) : String(v ?? '');\n  }\n\n  const body = inputs.body && typeof inputs.body === 'object' ? inputs.body : {};\n  const event = String(headers['x-github-event'] || '').toLowerCase();\n  const action = String(body.action || '').toLowerCase();\n  const discussion = body.discussion || {};\n  const comment = body.comment || {};\n  const repository = body.repository || {};\n  const commentBody = String(comment.body || '');\n  const commentUser = comment.user || {};\n  const association = String(comment.author_association || '').toUpperCase();\n  const isMaintainer = ['OWNER', 'MEMBER', 'COLLABORATOR'].includes(association);\n  const isBot =\n    commentUser.type === 'Bot' ||\n    commentUser.login === 'Turing-agent' ||\n    commentBody.includes('<!-- turing-bot');\n\n  const isDiscussionCreated = event === 'discussion' && action === 'created';\n  const isCommentCreated = event === 'discussion_comment' && action === 'created';\n\n  const isTuringChat =\n    isCommentCreated &&\n    !isBot &&\n    /turing/i.test(commentBody) &&\n    !/approved/i.test(commentBody);\n\n  const isMaintainerApproved =\n    isCommentCreated &&\n    !isBot &&\n    isMaintainer &&\n    /approved/i.test(commentBody);\n\n  const isRwCommand =\n    isCommentCreated &&\n    !isBot &&\n    isMaintainer &&\n    /\\bRW\\b/.test(commentBody);\n\n  const envBackend =\n    (typeof process !== 'undefined' && process.env && process.env.TURING_BACKEND_URL) || '';\n  const envToken =\n    (typeof process !== 'undefined' && process.env && process.env.GITHUB_TOKEN) || '';\n\n  const backendUrl = String(inputs.backendUrl || envBackend || '').replace(/\\/+$/, '');\n  const githubToken = String(inputs.githubToken || envToken || '');\n\n  return {\n    event,\n    action,\n    backendUrl,\n    githubToken,\n    repoFullName: repository.full_name || '',\n    repoOwner: (repository.owner && repository.owner.login) || '',\n    repoName: repository.name || '',\n    repoHtmlUrl: repository.html_url || '',\n    defaultBranch: repository.default_branch || 'main',\n    discussionNodeId: discussion.node_id || '',\n    discussionNumber: discussion.number || 0,\n    discussionTitle: discussion.title || '',\n    discussionBody: discussion.body || '',\n    discussionUrl: discussion.html_url || '',\n    discussionAuthor: (discussion.user && discussion.user.login) || '',\n    commentNodeId: comment.node_id || '',\n    commentParentId: comment.parent_id || '',\n    commentBody,\n    commentAuthor: commentUser.login || '',\n    is_new_bug_report: isDiscussionCreated,\n    is_turing_chat: isTuringChat,\n    is_maintainer_approved: isMaintainerApproved,\n    is_rw_command: isRwCommand,\n  };\n};\n"
+            },
+            "input": {
+              "headers": "{{trigger['headers']}}",
+              "body": "{{trigger['body']}}",
+              "backendUrl": "https://turing-agent-backend.onrender.com",
+              "githubToken": "YOUR_GITHUB_TOKEN"
+            },
+            "errorHandlingOptions": {
+              "continueOnFailure": {
+                "value": false
+              },
+              "retryOnFailure": {
+                "value": false
+              }
+            }
+          },
+          "nextAction": {
+            "name": "step_route_by_event",
+            "displayName": "Route by GitHub Event",
+            "type": "ROUTER",
+            "valid": true,
+            "lastUpdatedDate": "2026-12-23T00:00:00Z",
+            "settings": {
+              "executionType": "EXECUTE_ALL_MATCH",
+              "branches": [
+                {
+                  "branchType": "CONDITION",
+                  "branchName": "New Bug Report",
+                  "conditions": [
+                    [
+                      {
+                        "firstValue": "{{step_config['is_new_bug_report']}}",
+                        "operator": "BOOLEAN_IS_TRUE"
+                      }
+                    ]
+                  ]
+                },
+                {
+                  "branchType": "CONDITION",
+                  "branchName": "Turing Chat",
+                  "conditions": [
+                    [
+                      {
+                        "firstValue": "{{step_config['is_turing_chat']}}",
+                        "operator": "BOOLEAN_IS_TRUE"
+                      }
+                    ]
+                  ]
+                },
+                {
+                  "branchType": "CONDITION",
+                  "branchName": "Maintainer Approval",
+                  "conditions": [
+                    [
+                      {
+                        "firstValue": "{{step_config['is_maintainer_approved']}}",
+                        "operator": "BOOLEAN_IS_TRUE"
+                      }
+                    ]
+                  ]
+                },
+                {
+                  "branchType": "CONDITION",
+                  "branchName": "RW Command",
+                  "conditions": [
+                    [
+                      {
+                        "firstValue": "{{step_config['is_rw_command']}}",
+                        "operator": "BOOLEAN_IS_TRUE"
+                      }
+                    ]
+                  ]
+                }
+              ]
+            },
+            "children": [
+              {
+                "name": "step_eyes_discussion",
+                "displayName": "Acknowledge Discussion with Eyes",
+                "type": "CODE",
+                "valid": true,
+                "lastUpdatedDate": "2026-12-23T00:00:00Z",
+                "settings": {
+                  "sourceCode": {
+                    "packageJson": "{}",
+                    "code": "export const code = async (inputs) => {\n  const token = String(inputs.githubToken || '').trim();\n  const subjectId = String(inputs.subjectId || '').trim();\n  if (!token || token === 'YOUR_GITHUB_TOKEN' || !subjectId) {\n    return { skipped: true, reason: 'Missing GITHUB_TOKEN or subjectId' };\n  }\n  const resp = await fetch('https://api.github.com/graphql', {\n    method: 'POST',\n    headers: {\n      Authorization: `Bearer ${token}`,\n      'Content-Type': 'application/json',\n      'User-Agent': 'Turing-agent',\n    },\n    body: JSON.stringify({\n      query: 'mutation($id: ID!) { addReaction(input: {subjectId: $id, content: EYES}) { reaction { content } } }',\n      variables: { id: subjectId },\n    }),\n  });\n  return { status: resp.status, data: await resp.json().catch(() => ({})) };\n};\n"
+                  },
+                  "input": {
+                    "githubToken": "{{step_config['githubToken']}}",
+                    "subjectId": "{{step_config['discussionNodeId']}}"
+                  },
+                  "errorHandlingOptions": {
+                    "continueOnFailure": {
+                      "value": true
+                    },
+                    "retryOnFailure": {
+                      "value": false
+                    }
+                  }
+                },
+                "nextAction": {
+                  "name": "step_triage_discussion",
+                  "displayName": "Triage Discussion with Turing Backend",
+                  "type": "PIECE",
+                  "valid": true,
+                  "lastUpdatedDate": "2026-12-23T00:00:00Z",
+                  "settings": {
+                    "pieceName": "@activepieces/piece-http",
+                    "pieceVersion": "0.13.8",
+                    "actionName": "send_request",
+                    "propertySettings": {
+                      "method": {
+                        "type": "MANUAL"
+                      },
+                      "url": {
+                        "type": "MANUAL"
+                      },
+                      "headers": {
+                        "type": "MANUAL"
+                      },
+                      "queryParams": {
+                        "type": "MANUAL"
+                      },
+                      "authType": {
+                        "type": "MANUAL"
+                      },
+                      "authFields": {
+                        "type": "MANUAL"
+                      },
+                      "body_type": {
+                        "type": "MANUAL"
+                      },
+                      "body": {
+                        "type": "MANUAL"
+                      },
+                      "response_is_binary": {
+                        "type": "MANUAL"
+                      },
+                      "use_proxy": {
+                        "type": "MANUAL"
+                      },
+                      "proxy_settings": {
+                        "type": "MANUAL"
+                      },
+                      "timeout": {
+                        "type": "MANUAL"
+                      },
+                      "followRedirects": {
+                        "type": "MANUAL"
+                      },
+                      "failureMode": {
+                        "type": "MANUAL"
+                      }
+                    },
+                    "input": {
+                      "method": "POST",
+                      "url": "{{step_config['backendUrl']}}/triage-discussion",
+                      "headers": {
+                        "Content-Type": "application/json",
+                        "ngrok-skip-browser-warning": "true",
+                        "User-Agent": "Turing-agent"
+                      },
+                      "queryParams": {},
+                      "authType": "NONE",
+                      "authFields": {},
+                      "body_type": "json",
+                      "body": {
+                        "data": {
+                          "discussion_title": "{{step_config['discussionTitle']}}",
+                          "discussion_body": "{{step_config['discussionBody']}}",
+                          "discussion_number": "{{step_config['discussionNumber']}}",
+                          "discussion_url": "{{step_config['discussionUrl']}}",
+                          "author": "{{step_config['discussionAuthor']}}",
+                          "repository": "{{step_config['repoFullName']}}"
+                        }
+                      },
+                      "response_is_binary": false,
+                      "use_proxy": false,
+                      "proxy_settings": {},
+                      "timeout": 300,
+                      "followRedirects": false,
+                      "failureMode": "continue_none"
+                    },
+                    "errorHandlingOptions": {
+                      "continueOnFailure": {
+                        "value": false
+                      },
+                      "retryOnFailure": {
+                        "value": false
+                      }
+                    }
+                  },
+                  "nextAction": {
+                    "name": "step_post_validation_comment",
+                    "displayName": "Post Turing Validation Comment",
+                    "type": "CODE",
+                    "valid": true,
+                    "lastUpdatedDate": "2026-12-23T00:00:00Z",
+                    "settings": {
+                      "sourceCode": {
+                        "packageJson": "{}",
+                        "code": "export const code = async (inputs) => {\n  const token = String(inputs.githubToken || '').trim();\n  const discussionId = String(inputs.discussionId || '').trim();\n  const prefix = String(inputs.prefix || '');\n  const rawBody = String(inputs.body || '').trim();\n  const replyToId = String(inputs.replyToId || '').trim();\n\n  if (!token || token === 'YOUR_GITHUB_TOKEN' || !discussionId || !rawBody) {\n    return { skipped: true, commentId: null };\n  }\n\n  const finalBody = prefix ? `${prefix}${rawBody}` : rawBody;\n  const variables = replyToId\n    ? { id: discussionId, body: finalBody, replyTo: replyToId }\n    : { id: discussionId, body: finalBody };\n  const query = replyToId\n    ? 'mutation($id: ID!, $body: String!, $replyTo: ID) { addDiscussionComment(input: {discussionId: $id, body: $body, replyToId: $replyTo}) { comment { id url } } }'\n    : 'mutation($id: ID!, $body: String!) { addDiscussionComment(input: {discussionId: $id, body: $body}) { comment { id url } } }';\n\n  const resp = await fetch('https://api.github.com/graphql', {\n    method: 'POST',\n    headers: {\n      Authorization: `Bearer ${token}`,\n      'Content-Type': 'application/json',\n      'User-Agent': 'Turing-agent',\n    },\n    body: JSON.stringify({ query, variables }),\n  });\n  const data = await resp.json().catch(() => ({}));\n  const comment = data?.data?.addDiscussionComment?.comment || {};\n  return { status: resp.status, commentId: comment.id || null, url: comment.url || null, data };\n};\n"
+                      },
+                      "input": {
+                        "githubToken": "{{step_config['githubToken']}}",
+                        "discussionId": "{{step_config['discussionNodeId']}}",
+                        "prefix": "<!-- turing-bot -->\n\n",
+                        "body": "{{step_triage_discussion['body']['validation_comment']}}",
+                        "replyToId": ""
+                      },
+                      "errorHandlingOptions": {
+                        "continueOnFailure": {
+                          "value": false
+                        },
+                        "retryOnFailure": {
+                          "value": false
+                        }
+                      }
+                    },
+                    "nextAction": {
+                      "name": "step_post_correlation_reply",
+                      "displayName": "Post RepoOwl Context Correlation Reply",
+                      "type": "CODE",
+                      "valid": true,
+                      "lastUpdatedDate": "2026-12-23T00:00:00Z",
+                      "settings": {
+                        "sourceCode": {
+                          "packageJson": "{}",
+                          "code": "export const code = async (inputs) => {\n  const token = String(inputs.githubToken || '').trim();\n  const discussionId = String(inputs.discussionId || '').trim();\n  const prefix = String(inputs.prefix || '');\n  const rawBody = String(inputs.body || '').trim();\n  const replyToId = String(inputs.replyToId || '').trim();\n\n  if (!token || token === 'YOUR_GITHUB_TOKEN' || !discussionId || !rawBody) {\n    return { skipped: true, commentId: null };\n  }\n\n  const finalBody = prefix ? `${prefix}${rawBody}` : rawBody;\n  const variables = replyToId\n    ? { id: discussionId, body: finalBody, replyTo: replyToId }\n    : { id: discussionId, body: finalBody };\n  const query = replyToId\n    ? 'mutation($id: ID!, $body: String!, $replyTo: ID) { addDiscussionComment(input: {discussionId: $id, body: $body, replyToId: $replyTo}) { comment { id url } } }'\n    : 'mutation($id: ID!, $body: String!) { addDiscussionComment(input: {discussionId: $id, body: $body}) { comment { id url } } }';\n\n  const resp = await fetch('https://api.github.com/graphql', {\n    method: 'POST',\n    headers: {\n      Authorization: `Bearer ${token}`,\n      'Content-Type': 'application/json',\n      'User-Agent': 'Turing-agent',\n    },\n    body: JSON.stringify({ query, variables }),\n  });\n  const data = await resp.json().catch(() => ({}));\n  const comment = data?.data?.addDiscussionComment?.comment || {};\n  return { status: resp.status, commentId: comment.id || null, url: comment.url || null, data };\n};\n"
+                        },
+                        "input": {
+                          "githubToken": "{{step_config['githubToken']}}",
+                          "discussionId": "{{step_config['discussionNodeId']}}",
+                          "prefix": "",
+                          "body": "{{step_triage_discussion['body']['tinyfish_correlation_comment']}}",
+                          "replyToId": "{{step_post_validation_comment['commentId']}}"
+                        },
+                        "errorHandlingOptions": {
+                          "continueOnFailure": {
+                            "value": true
+                          },
+                          "retryOnFailure": {
+                            "value": false
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "name": "step_eyes_chat",
+                "displayName": "Acknowledge Chat with Eyes",
+                "type": "CODE",
+                "valid": true,
+                "lastUpdatedDate": "2026-12-23T00:00:00Z",
+                "settings": {
+                  "sourceCode": {
+                    "packageJson": "{}",
+                    "code": "export const code = async (inputs) => {\n  const token = String(inputs.githubToken || '').trim();\n  const subjectId = String(inputs.subjectId || '').trim();\n  if (!token || token === 'YOUR_GITHUB_TOKEN' || !subjectId) {\n    return { skipped: true, reason: 'Missing GITHUB_TOKEN or subjectId' };\n  }\n  const resp = await fetch('https://api.github.com/graphql', {\n    method: 'POST',\n    headers: {\n      Authorization: `Bearer ${token}`,\n      'Content-Type': 'application/json',\n      'User-Agent': 'Turing-agent',\n    },\n    body: JSON.stringify({\n      query: 'mutation($id: ID!) { addReaction(input: {subjectId: $id, content: EYES}) { reaction { content } } }',\n      variables: { id: subjectId },\n    }),\n  });\n  return { status: resp.status, data: await resp.json().catch(() => ({})) };\n};\n"
+                  },
+                  "input": {
+                    "githubToken": "{{step_config['githubToken']}}",
+                    "subjectId": "{{step_config['commentNodeId']}}"
+                  },
+                  "errorHandlingOptions": {
+                    "continueOnFailure": {
+                      "value": true
+                    },
+                    "retryOnFailure": {
+                      "value": false
+                    }
+                  }
+                },
+                "nextAction": {
+                  "name": "step_call_chat_turing",
+                  "displayName": "Call Turing Chat API",
+                  "type": "PIECE",
+                  "valid": true,
+                  "lastUpdatedDate": "2026-12-23T00:00:00Z",
+                  "settings": {
+                    "pieceName": "@activepieces/piece-http",
+                    "pieceVersion": "0.13.8",
+                    "actionName": "send_request",
+                    "propertySettings": {
+                      "method": {
+                        "type": "MANUAL"
+                      },
+                      "url": {
+                        "type": "MANUAL"
+                      },
+                      "headers": {
+                        "type": "MANUAL"
+                      },
+                      "queryParams": {
+                        "type": "MANUAL"
+                      },
+                      "authType": {
+                        "type": "MANUAL"
+                      },
+                      "authFields": {
+                        "type": "MANUAL"
+                      },
+                      "body_type": {
+                        "type": "MANUAL"
+                      },
+                      "body": {
+                        "type": "MANUAL"
+                      },
+                      "response_is_binary": {
+                        "type": "MANUAL"
+                      },
+                      "use_proxy": {
+                        "type": "MANUAL"
+                      },
+                      "proxy_settings": {
+                        "type": "MANUAL"
+                      },
+                      "timeout": {
+                        "type": "MANUAL"
+                      },
+                      "followRedirects": {
+                        "type": "MANUAL"
+                      },
+                      "failureMode": {
+                        "type": "MANUAL"
+                      }
+                    },
+                    "input": {
+                      "method": "POST",
+                      "url": "{{step_config['backendUrl']}}/chat-turing",
+                      "headers": {
+                        "Content-Type": "application/json",
+                        "ngrok-skip-browser-warning": "true",
+                        "User-Agent": "Turing-agent"
+                      },
+                      "queryParams": {},
+                      "authType": "NONE",
+                      "authFields": {},
+                      "body_type": "json",
+                      "body": {
+                        "data": {
+                          "discussion_title": "{{step_config['discussionTitle']}}",
+                          "discussion_body": "{{step_config['discussionBody']}}",
+                          "discussion_number": "{{step_config['discussionNumber']}}",
+                          "discussion_url": "{{step_config['discussionUrl']}}",
+                          "discussion_id": "{{step_config['discussionNodeId']}}",
+                          "comment_id": "{{step_config['commentNodeId']}}",
+                          "comment_body": "{{step_config['commentBody']}}",
+                          "comment_author": "{{step_config['commentAuthor']}}",
+                          "repository": "{{step_config['repoFullName']}}"
+                        }
+                      },
+                      "response_is_binary": false,
+                      "use_proxy": false,
+                      "proxy_settings": {},
+                      "timeout": 120,
+                      "followRedirects": false,
+                      "failureMode": "continue_none"
+                    },
+                    "errorHandlingOptions": {
+                      "continueOnFailure": {
+                        "value": false
+                      },
+                      "retryOnFailure": {
+                        "value": false
+                      }
+                    }
+                  },
+                  "nextAction": {
+                    "name": "step_post_chat_reply",
+                    "displayName": "Post AI Reply to Discussion",
+                    "type": "CODE",
+                    "valid": true,
+                    "lastUpdatedDate": "2026-12-23T00:00:00Z",
+                    "settings": {
+                      "sourceCode": {
+                        "packageJson": "{}",
+                        "code": "export const code = async (inputs) => {\n  const token = String(inputs.githubToken || '').trim();\n  const discussionId = String(inputs.discussionId || '').trim();\n  const commentNodeId = String(inputs.commentNodeId || '').trim();\n  const commentParentId = String(inputs.commentParentId || '').trim();\n  const apiBody = inputs.apiBody || {};\n  const text = String(apiBody.reply || apiBody.output || '').trim();\n\n  if (!token || token === 'YOUR_GITHUB_TOKEN' || !discussionId || !text) {\n    return { skipped: true };\n  }\n  const replyTo = commentParentId ? null : (commentNodeId || null);\n  const resp = await fetch('https://api.github.com/graphql', {\n    method: 'POST',\n    headers: {\n      Authorization: `Bearer ${token}`,\n      'Content-Type': 'application/json',\n      'User-Agent': 'Turing-agent',\n    },\n    body: JSON.stringify({\n      query: 'mutation($id: ID!, $body: String!, $replyTo: ID) { addDiscussionComment(input: {discussionId: $id, body: $body, replyToId: $replyTo}) { comment { url } } }',\n      variables: {\n        id: discussionId,\n        replyTo,\n        body: `<!-- turing-bot -->\\n\\n${text}`,\n      },\n    }),\n  });\n  return { status: resp.status, data: await resp.json().catch(() => ({})) };\n};\n"
+                      },
+                      "input": {
+                        "githubToken": "{{step_config['githubToken']}}",
+                        "discussionId": "{{step_config['discussionNodeId']}}",
+                        "commentNodeId": "{{step_config['commentNodeId']}}",
+                        "commentParentId": "{{step_config['commentParentId']}}",
+                        "apiBody": "{{step_call_chat_turing['body']}}"
+                      },
+                      "errorHandlingOptions": {
+                        "continueOnFailure": {
+                          "value": false
+                        },
+                        "retryOnFailure": {
+                          "value": false
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "name": "step_eyes_approved",
+                "displayName": "Acknowledge Approval with Eyes",
+                "type": "CODE",
+                "valid": true,
+                "lastUpdatedDate": "2026-12-23T00:00:00Z",
+                "settings": {
+                  "sourceCode": {
+                    "packageJson": "{}",
+                    "code": "export const code = async (inputs) => {\n  const token = String(inputs.githubToken || '').trim();\n  const subjectId = String(inputs.subjectId || '').trim();\n  if (!token || token === 'YOUR_GITHUB_TOKEN' || !subjectId) {\n    return { skipped: true, reason: 'Missing GITHUB_TOKEN or subjectId' };\n  }\n  const resp = await fetch('https://api.github.com/graphql', {\n    method: 'POST',\n    headers: {\n      Authorization: `Bearer ${token}`,\n      'Content-Type': 'application/json',\n      'User-Agent': 'Turing-agent',\n    },\n    body: JSON.stringify({\n      query: 'mutation($id: ID!) { addReaction(input: {subjectId: $id, content: EYES}) { reaction { content } } }',\n      variables: { id: subjectId },\n    }),\n  });\n  return { status: resp.status, data: await resp.json().catch(() => ({})) };\n};\n"
+                  },
+                  "input": {
+                    "githubToken": "{{step_config['githubToken']}}",
+                    "subjectId": "{{step_config['commentNodeId']}}"
+                  },
+                  "errorHandlingOptions": {
+                    "continueOnFailure": {
+                      "value": true
+                    },
+                    "retryOnFailure": {
+                      "value": false
+                    }
+                  }
+                },
+                "nextAction": {
+                  "name": "step_check_issue_approved",
+                  "displayName": "Check Existing Issue (Approved)",
+                  "type": "PIECE",
+                  "valid": true,
+                  "lastUpdatedDate": "2026-12-23T00:00:00Z",
+                  "settings": {
+                    "pieceName": "@activepieces/piece-http",
+                    "pieceVersion": "0.13.8",
+                    "actionName": "send_request",
+                    "propertySettings": {
+                      "method": {
+                        "type": "MANUAL"
+                      },
+                      "url": {
+                        "type": "MANUAL"
+                      },
+                      "headers": {
+                        "type": "MANUAL"
+                      },
+                      "queryParams": {
+                        "type": "MANUAL"
+                      },
+                      "authType": {
+                        "type": "MANUAL"
+                      },
+                      "authFields": {
+                        "type": "MANUAL"
+                      },
+                      "body_type": {
+                        "type": "MANUAL"
+                      },
+                      "body": {
+                        "type": "MANUAL"
+                      },
+                      "response_is_binary": {
+                        "type": "MANUAL"
+                      },
+                      "use_proxy": {
+                        "type": "MANUAL"
+                      },
+                      "proxy_settings": {
+                        "type": "MANUAL"
+                      },
+                      "timeout": {
+                        "type": "MANUAL"
+                      },
+                      "followRedirects": {
+                        "type": "MANUAL"
+                      },
+                      "failureMode": {
+                        "type": "MANUAL"
+                      }
+                    },
+                    "input": {
+                      "method": "POST",
+                      "url": "{{step_config['backendUrl']}}/check-discussion-issue",
+                      "headers": {
+                        "Content-Type": "application/json",
+                        "ngrok-skip-browser-warning": "true",
+                        "User-Agent": "Turing-agent"
+                      },
+                      "queryParams": {},
+                      "authType": "NONE",
+                      "authFields": {},
+                      "body_type": "json",
+                      "body": {
+                        "data": {
+                          "repository": "{{step_config['repoFullName']}}",
+                          "discussion_node_id": "{{step_config['discussionNodeId']}}"
+                        }
+                      },
+                      "response_is_binary": false,
+                      "use_proxy": false,
+                      "proxy_settings": {},
+                      "timeout": 60,
+                      "followRedirects": false,
+                      "failureMode": "continue_none"
+                    },
+                    "errorHandlingOptions": {
+                      "continueOnFailure": {
+                        "value": false
+                      },
+                      "retryOnFailure": {
+                        "value": false
+                      }
+                    }
+                  },
+                  "nextAction": {
+                    "name": "step_prepare_approved_issue",
+                    "displayName": "Reuse or Consolidate & Create Issue",
+                    "type": "CODE",
+                    "valid": true,
+                    "lastUpdatedDate": "2026-12-23T00:00:00Z",
+                    "settings": {
+                      "sourceCode": {
+                        "packageJson": "{}",
+                        "code": "export const code = async (inputs) => {\n  const cfg = inputs.cfg || {};\n  const check = inputs.checkResult || {};\n  const token = String(cfg.githubToken || '').trim();\n  const backendUrl = String(cfg.backendUrl || '').replace(/\\/+$/, '');\n\n  if (!token || token === 'YOUR_GITHUB_TOKEN') {\n    throw new Error('GITHUB_TOKEN is not configured in Activepieces flow config.');\n  }\n\n  const ghHeaders = {\n    Authorization: `Bearer ${token}`,\n    'Content-Type': 'application/json',\n    'User-Agent': 'Turing-agent',\n    Accept: 'application/vnd.github+json',\n  };\n\n  async function postProgressComment(markdown) {\n    const resp = await fetch('https://api.github.com/graphql', {\n      method: 'POST',\n      headers: ghHeaders,\n      body: JSON.stringify({\n        query: 'mutation($id: ID!, $body: String!) { addDiscussionComment(input: {discussionId: $id, body: $body}) { comment { id url } } }',\n        variables: { id: cfg.discussionNodeId, body: markdown },\n      }),\n    });\n    const data = await resp.json().catch(() => ({}));\n    return data?.data?.addDiscussionComment?.comment?.id || null;\n  }\n\n  if (check.exists) {\n    const issueNum = check.issue_number;\n    const issueUrl = check.issue_url;\n    const progress = [\n      '<!-- turing-bot-progress -->',\n      '',\n      '### ⚡ Turing-agent Fix in Progress...',\n      `- [x] Issue [#${issueNum}](${issueUrl}) was already raised from this discussion.`,\n      `- [x] Maintainer approval verified (@${cfg.commentAuthor})`,\n      '- [⏳] Initializing codebase analysis & ephemeral environment...',\n      '- [ ] Synthesizing solution & patch with Groq AI',\n      '- [ ] Committing file changes to branch',\n      '- [ ] Opening Pull Request',\n    ].join('\\n');\n    const progressCommentId = await postProgressComment(progress);\n    return {\n      reusedExisting: true,\n      number: issueNum,\n      html_url: issueUrl,\n      title: check.issue_title || `Issue #${issueNum}`,\n      body: check.issue_body || '',\n      filesToModify: [],\n      progressCommentId,\n    };\n  }\n\n  const consResp = await fetch(`${backendUrl}/consolidate-discussion`, {\n    method: 'POST',\n    headers: {\n      'Content-Type': 'application/json',\n      'ngrok-skip-browser-warning': 'true',\n      'User-Agent': 'Turing-agent',\n    },\n    body: JSON.stringify({\n      repo_full_name: cfg.repoFullName,\n      discussion_number: cfg.discussionNumber,\n      discussion_title: cfg.discussionTitle,\n      discussion_body: cfg.discussionBody,\n      maintainer_login: cfg.commentAuthor,\n    }),\n    signal: AbortSignal.timeout(120000),\n  });\n  if (!consResp.ok) {\n    throw new Error(`consolidate-discussion failed (${consResp.status}): ${await consResp.text()}`);\n  }\n  const consolidated = await consResp.json();\n\n  const issueResp = await fetch(`https://api.github.com/repos/${cfg.repoOwner}/${cfg.repoName}/issues`, {\n    method: 'POST',\n    headers: ghHeaders,\n    body: JSON.stringify({\n      title: consolidated.title,\n      body: consolidated.body,\n      labels: ['ready-for-work'],\n    }),\n  });\n  if (!issueResp.ok) {\n    throw new Error(`Create GitHub issue failed (${issueResp.status}): ${await issueResp.text()}`);\n  }\n  const issue = await issueResp.json();\n\n  const progress = [\n    '<!-- turing-bot-progress -->',\n    '### ⚡ Turing-agent Fix in Progress...',\n    `- [x] Maintainer approval verified (@${cfg.commentAuthor})`,\n    `- [x] Created & linked Issue [#${issue.number}](${issue.html_url})`,\n    '- [⏳] Initializing codebase analysis & ephemeral environment...',\n    '- [ ] Synthesizing solution & patch with Groq AI',\n    `- [ ] Committing file changes to branch \\`issue-${issue.number}\\``,\n    '- [ ] Opening Pull Request',\n  ].join('\\n');\n  const progressCommentId = await postProgressComment(progress);\n\n  return {\n    reusedExisting: false,\n    number: issue.number,\n    html_url: issue.html_url,\n    title: issue.title,\n    body: issue.body || '',\n    filesToModify: consolidated.files_to_modify || [],\n    progressCommentId,\n  };\n};\n"
+                      },
+                      "input": {
+                        "cfg": "{{step_config}}",
+                        "checkResult": "{{step_check_issue_approved['body']}}"
+                      },
+                      "errorHandlingOptions": {
+                        "continueOnFailure": {
+                          "value": false
+                        },
+                        "retryOnFailure": {
+                          "value": false
+                        }
+                      }
+                    },
+                    "nextAction": {
+                      "name": "step_resolve_and_pr",
+                      "displayName": "Resolve Issue, Open PR & Update Progress",
+                      "type": "CODE",
+                      "valid": true,
+                      "lastUpdatedDate": "2026-12-23T00:00:00Z",
+                      "settings": {
+                        "sourceCode": {
+                          "packageJson": "{}",
+                          "code": "export const code = async (inputs) => {\n  const cfg = inputs.cfg || {};\n  const issue = inputs.issue || {};\n  const token = String(cfg.githubToken || '').trim();\n  const backendUrl = String(cfg.backendUrl || '').replace(/\\/+$/, '');\n\n  const ghHeaders = {\n    Authorization: `Bearer ${token}`,\n    'Content-Type': 'application/json',\n    'User-Agent': 'Turing-agent',\n    Accept: 'application/vnd.github+json',\n  };\n\n  // 1. Get default branch ref and base commit\n  const refResp = await fetch(\n    `https://api.github.com/repos/${cfg.repoFullName}/git/ref/heads/${cfg.defaultBranch}`,\n    { headers: ghHeaders }\n  );\n  if (!refResp.ok) {\n    throw new Error(`Failed to fetch branch ref (${refResp.status}): ${await refResp.text()}`);\n  }\n  const refData = await refResp.json();\n\n  const commitResp = await fetch(\n    `https://api.github.com/repos/${cfg.repoFullName}/git/commits/${refData.object.sha}`,\n    { headers: ghHeaders }\n  );\n  if (!commitResp.ok) {\n    throw new Error(`Failed to fetch base commit (${commitResp.status}): ${await commitResp.text()}`);\n  }\n  const baseCommit = await commitResp.json();\n\n  // 2. Call Turing backend /resolve-issue (up to 300s)\n  const resolveResp = await fetch(`${backendUrl}/resolve-issue`, {\n    method: 'POST',\n    headers: {\n      'Content-Type': 'application/json',\n      'ngrok-skip-browser-warning': 'true',\n      'User-Agent': 'Turing-agent',\n    },\n    body: JSON.stringify({\n      issue_title: issue.title,\n      issue_body: issue.body,\n      issue_number: issue.number,\n      repo_full_name: cfg.repoFullName,\n      base_tree_sha: baseCommit.tree.sha,\n      base_commit_sha: baseCommit.sha,\n      discussion_url: cfg.discussionUrl,\n      author: cfg.discussionAuthor,\n      issue_url: issue.html_url,\n      progress_comment_id: issue.progressCommentId || null,\n      files_to_modify: issue.filesToModify || [],\n    }),\n    signal: AbortSignal.timeout(300000),\n  });\n  if (!resolveResp.ok) {\n    throw new Error(`resolve-issue failed (${resolveResp.status}): ${await resolveResp.text()}`);\n  }\n  const resolveResult = await resolveResp.json();\n\n  // 3. Build Pull Request body (clean UTF-8)\n  const discBody = String(cfg.discussionBody || '');\n  const issueNum = issue.number;\n  const author = cfg.discussionAuthor || '';\n  const allUrls = discBody.match(/https?:\\/\\/[^\\s)\\\\\"<>]+/g) || [];\n  const mediaUrls = allUrls.filter((u) =>\n    /user-attachments|githubusercontent|\\.(png|jpe?g|gif|webp|svg|mp4|mov|webm)(\\?|$)/i.test(u)\n  );\n\n  const codeBlocks = [];\n  const codeRe = /```([\\w-]*)\\r?\\n([\\s\\S]*?)```/g;\n  let m;\n  while ((m = codeRe.exec(discBody)) !== null) {\n    const lang = m[1].trim();\n    const blockCode = m[2].trim();\n    if (\n      !lang ||\n      /^(text|log|sh|bash|shell|json|yaml|yml|txt)$/i.test(lang) ||\n      /error|exception|traceback|stack|fatal|warn|429|quota/i.test(blockCode)\n    ) {\n      codeBlocks.push({ lang: lang || 'text', code: blockCode });\n    }\n  }\n\n  let body = '## 🤖 Automated Fix — Turing-agent (powered by TinyFish)\\n\\n';\n  body += `> This PR was **automatically generated, coded, and verified** by [Turing-agent](https://github.com/Turing-agent) `;\n  body += `to resolve Discussion [#${cfg.discussionNumber}](${cfg.discussionUrl}).\\n\\n`;\n  body += `**Closes** #${issueNum}  \\n`;\n  body += `**Discussion**: [#${cfg.discussionNumber} — ${cfg.discussionTitle}](${cfg.discussionUrl})  \\n`;\n  body += `**Branch**: \\`${resolveResult.branch_name || 'issue-' + issueNum}\\`  \\n\\n`;\n\n  if (resolveResult.tinyfish_summary || (resolveResult.tinyfish_screenshots && resolveResult.tinyfish_screenshots.length > 0)) {\n    body += '---\\n\\n## 🐟 TinyFish Web Agent Live Verification\\n\\n';\n    if (resolveResult.live_url) {\n      body += `**Target Website**: ${resolveResult.live_url}\\n\\n`;\n    }\n    if (resolveResult.tinyfish_summary) {\n      body += `> ${resolveResult.tinyfish_summary}\\n\\n`;\n    }\n    (resolveResult.tinyfish_screenshots || []).forEach((img, i) => {\n      body += `**Screenshot ${i + 1}**: [View Live Screenshot](${img})\\n\\n![TinyFish Verification Step ${i + 1}](${img})\\n\\n`;\n    });\n  }\n\n  const filesChanged = resolveResult.files_changed || (resolveResult.changed_paths || []).length;\n  if (filesChanged > 0) {\n    body += '---\\n\\n## 🧠 AI-Generated Fix\\n\\n';\n    if (resolveResult.summary) {\n      body += `> ${resolveResult.summary}\\n\\n`;\n    }\n    body += `**Files changed (${filesChanged}):**\\n\\n`;\n    (resolveResult.changed_paths || []).forEach((p) => {\n      body += `- \\`${p}\\`\\n`;\n    });\n    body += '\\n';\n  }\n\n  body += '---\\n\\n## 📋 Problem Description\\n\\n';\n  const descPreview = discBody.length > 2000\n    ? discBody.substring(0, 2000) + '\\n\\n_...full details in the linked discussion_'\n    : discBody;\n  body += descPreview + '\\n\\n';\n\n  if (mediaUrls.length > 0) {\n    body += '---\\n\\n## 🎨 Visual Evidence\\n\\n';\n    mediaUrls.forEach((url, i) => {\n      const isVideo = /\\.(mp4|mov|webm)(\\?|$)/i.test(url);\n      if (isVideo) {\n        body += `**🎬 Recording ${i + 1}:** [View video](${url})\\n\\n`;\n      } else {\n        body += `**📸 Screenshot ${i + 1}:**\\n\\n![Visual evidence from discussion #${cfg.discussionNumber}](${url})\\n\\n`;\n      }\n    });\n  }\n\n  if (codeBlocks.length > 0) {\n    body += '---\\n\\n## 📄 Relevant Logs & Errors\\n\\n';\n    codeBlocks.slice(0, 4).forEach((block, i) => {\n      const snippet = block.code.length > 1000\n        ? block.code.substring(0, 1000) + '\\n# ...(truncated)'\n        : block.code;\n      body += `<details>\\n<summary>Log block ${i + 1}</summary>\\n\\n\\`\\`\\`${block.lang}\\n${snippet}\\n\\`\\`\\`\\n\\n</details>\\n\\n`;\n    });\n  }\n\n  body += '---\\n\\n## 🔗 References\\n\\n';\n  body += `- 📌 **Discussion**: [#${cfg.discussionNumber} — ${cfg.discussionTitle}](${cfg.discussionUrl})\\n`;\n  body += `- 🔗 **Issue**: #${issueNum} — ${issue.html_url}\\n`;\n  body += `- 👤 **Discussion Author / Co-author**: @${author}\\n`;\n  body += `- 🏠 **Repository**: [${cfg.repoFullName}](${cfg.repoHtmlUrl})\\n\\n`;\n  body += '---\\n\\n';\n  body += '_This PR contains AI-generated code changes by [Turing-agent](https://github.com/Turing-agent) powered by [TinyFish](https://tinyfish.ai). Please review carefully before merging._\\n\\n';\n  body += `Co-authored-by: ${author} <${author}@users.noreply.github.com>`;\n\n  const prResp = await fetch(`https://api.github.com/repos/${cfg.repoFullName}/pulls`, {\n    method: 'POST',\n    headers: ghHeaders,\n    body: JSON.stringify({\n      title: `Fix #${issueNum}: ${issue.title}`,\n      head: resolveResult.branch_name || `issue-${issueNum}`,\n      base: cfg.defaultBranch,\n      body,\n    }),\n  });\n  if (!prResp.ok) {\n    throw new Error(`Open Pull Request failed (${prResp.status}): ${await prResp.text()}`);\n  }\n  const pr = await prResp.json();\n\n  // 4. Update progress comment in discussion\n  if (issue.progressCommentId) {\n    let progressBody = '<!-- turing-bot-progress -->\\n### ✅ Turing-agent Fix Completed!\\n';\n    progressBody += `- [x] Maintainer approval verified (@${cfg.commentAuthor || author})\\n`;\n    progressBody += `- [x] Created & linked Issue [#${issue.number}](${issue.html_url})\\n`;\n    progressBody += `- [x] Codebase files inspected (${resolveResult.files_analyzed || 0} files analyzed)\\n`;\n    progressBody += `- [x] Solution synthesized by Groq AI (${resolveResult.files_changed || 0} file(s) modified)\\n`;\n    progressBody += `- [x] Changes committed & pushed to branch \\`${resolveResult.branch_name}\\` (\\`${resolveResult.commit_sha ? resolveResult.commit_sha.substring(0, 7) : ''}\\`)\\n`;\n    progressBody += `- [x] **Pull Request Opened**: [#${pr.number}](${pr.html_url}) 🎉\\n\\n`;\n\n    if (resolveResult.changed_paths && resolveResult.changed_paths.length > 0) {\n      progressBody += '**Modified Files:**\\n';\n      resolveResult.changed_paths.forEach((p) => {\n        progressBody += `- \\`${p}\\`\\n`;\n      });\n      progressBody += '\\n';\n    }\n    if (resolveResult.summary) {\n      progressBody += `> **Summary**: ${resolveResult.summary}\\n\\n`;\n    }\n    progressBody += `_Co-authored with @${author}._`;\n\n    await fetch('https://api.github.com/graphql', {\n      method: 'POST',\n      headers: ghHeaders,\n      body: JSON.stringify({\n        query: 'mutation($input: UpdateDiscussionCommentInput!) { updateDiscussionComment(input: $input) { comment { id url } } }',\n        variables: {\n          input: {\n            commentId: issue.progressCommentId,\n            body: progressBody,\n          },\n        },\n      }),\n    });\n  }\n\n  return {\n    prNumber: pr.number,\n    prUrl: pr.html_url,\n    branch: resolveResult.branch_name || `issue-${issueNum}`,\n  };\n};\n"
+                        },
+                        "input": {
+                          "cfg": "{{step_config}}",
+                          "issue": "{{step_prepare_approved_issue}}"
+                        },
+                        "errorHandlingOptions": {
+                          "continueOnFailure": {
+                            "value": false
+                          },
+                          "retryOnFailure": {
+                            "value": false
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "name": "step_eyes_rw",
+                "displayName": "Acknowledge RW Command with Eyes",
+                "type": "CODE",
+                "valid": true,
+                "lastUpdatedDate": "2026-12-23T00:00:00Z",
+                "settings": {
+                  "sourceCode": {
+                    "packageJson": "{}",
+                    "code": "export const code = async (inputs) => {\n  const token = String(inputs.githubToken || '').trim();\n  const subjectId = String(inputs.subjectId || '').trim();\n  if (!token || token === 'YOUR_GITHUB_TOKEN' || !subjectId) {\n    return { skipped: true, reason: 'Missing GITHUB_TOKEN or subjectId' };\n  }\n  const resp = await fetch('https://api.github.com/graphql', {\n    method: 'POST',\n    headers: {\n      Authorization: `Bearer ${token}`,\n      'Content-Type': 'application/json',\n      'User-Agent': 'Turing-agent',\n    },\n    body: JSON.stringify({\n      query: 'mutation($id: ID!) { addReaction(input: {subjectId: $id, content: EYES}) { reaction { content } } }',\n      variables: { id: subjectId },\n    }),\n  });\n  return { status: resp.status, data: await resp.json().catch(() => ({})) };\n};\n"
+                  },
+                  "input": {
+                    "githubToken": "{{step_config['githubToken']}}",
+                    "subjectId": "{{step_config['commentNodeId']}}"
+                  },
+                  "errorHandlingOptions": {
+                    "continueOnFailure": {
+                      "value": true
+                    },
+                    "retryOnFailure": {
+                      "value": false
+                    }
+                  }
+                },
+                "nextAction": {
+                  "name": "step_check_issue_rw",
+                  "displayName": "Check Existing Issue (RW)",
+                  "type": "PIECE",
+                  "valid": true,
+                  "lastUpdatedDate": "2026-12-23T00:00:00Z",
+                  "settings": {
+                    "pieceName": "@activepieces/piece-http",
+                    "pieceVersion": "0.13.8",
+                    "actionName": "send_request",
+                    "propertySettings": {
+                      "method": {
+                        "type": "MANUAL"
+                      },
+                      "url": {
+                        "type": "MANUAL"
+                      },
+                      "headers": {
+                        "type": "MANUAL"
+                      },
+                      "queryParams": {
+                        "type": "MANUAL"
+                      },
+                      "authType": {
+                        "type": "MANUAL"
+                      },
+                      "authFields": {
+                        "type": "MANUAL"
+                      },
+                      "body_type": {
+                        "type": "MANUAL"
+                      },
+                      "body": {
+                        "type": "MANUAL"
+                      },
+                      "response_is_binary": {
+                        "type": "MANUAL"
+                      },
+                      "use_proxy": {
+                        "type": "MANUAL"
+                      },
+                      "proxy_settings": {
+                        "type": "MANUAL"
+                      },
+                      "timeout": {
+                        "type": "MANUAL"
+                      },
+                      "followRedirects": {
+                        "type": "MANUAL"
+                      },
+                      "failureMode": {
+                        "type": "MANUAL"
+                      }
+                    },
+                    "input": {
+                      "method": "POST",
+                      "url": "{{step_config['backendUrl']}}/check-discussion-issue",
+                      "headers": {
+                        "Content-Type": "application/json",
+                        "ngrok-skip-browser-warning": "true",
+                        "User-Agent": "Turing-agent"
+                      },
+                      "queryParams": {},
+                      "authType": "NONE",
+                      "authFields": {},
+                      "body_type": "json",
+                      "body": {
+                        "data": {
+                          "repository": "{{step_config['repoFullName']}}",
+                          "discussion_node_id": "{{step_config['discussionNodeId']}}"
+                        }
+                      },
+                      "response_is_binary": false,
+                      "use_proxy": false,
+                      "proxy_settings": {},
+                      "timeout": 60,
+                      "followRedirects": false,
+                      "failureMode": "continue_none"
+                    },
+                    "errorHandlingOptions": {
+                      "continueOnFailure": {
+                        "value": false
+                      },
+                      "retryOnFailure": {
+                        "value": false
+                      }
+                    }
+                  },
+                  "nextAction": {
+                    "name": "step_rw_router",
+                    "displayName": "Issue Already Raised? (RW)",
+                    "type": "ROUTER",
+                    "valid": true,
+                    "lastUpdatedDate": "2026-12-23T00:00:00Z",
+                    "settings": {
+                      "executionType": "EXECUTE_FIRST_MATCH",
+                      "branches": [
+                        {
+                          "branchType": "CONDITION",
+                          "branchName": "Already Raised",
+                          "conditions": [
+                            [
+                              {
+                                "firstValue": "{{step_check_issue_rw['body']['exists']}}",
+                                "operator": "BOOLEAN_IS_TRUE"
+                              }
+                            ]
+                          ]
+                        },
+                        {
+                          "branchType": "FALLBACK",
+                          "branchName": "Raise New Issue"
+                        }
+                      ]
+                    },
+                    "children": [
+                      {
+                        "name": "step_post_rw_already_raised",
+                        "displayName": "Post RW Already Raised Comment",
+                        "type": "CODE",
+                        "valid": true,
+                        "lastUpdatedDate": "2026-12-23T00:00:00Z",
+                        "settings": {
+                          "sourceCode": {
+                            "packageJson": "{}",
+                            "code": "export const code = async (inputs) => {\n  const token = String(inputs.githubToken || '').trim();\n  const discussionId = String(inputs.discussionId || '').trim();\n  const check = inputs.checkResult || {};\n  if (!token || token === 'YOUR_GITHUB_TOKEN' || !discussionId) {\n    return { skipped: true };\n  }\n  const body = `<!-- turing-bot -->\\n\\n⚠️ **Issue already raised.** Issue [#${check.issue_number}](${check.issue_url}) was previously created from this discussion. To trigger an automated PR, comment \\`approved\\`.`;\n  const resp = await fetch('https://api.github.com/graphql', {\n    method: 'POST',\n    headers: {\n      Authorization: `Bearer ${token}`,\n      'Content-Type': 'application/json',\n      'User-Agent': 'Turing-agent',\n    },\n    body: JSON.stringify({\n      query: 'mutation($id: ID!, $body: String!) { addDiscussionComment(input: {discussionId: $id, body: $body}) { comment { id url } } }',\n      variables: { id: discussionId, body },\n    }),\n  });\n  return { status: resp.status, data: await resp.json().catch(() => ({})) };\n};\n"
+                          },
+                          "input": {
+                            "githubToken": "{{step_config['githubToken']}}",
+                            "discussionId": "{{step_config['discussionNodeId']}}",
+                            "checkResult": "{{step_check_issue_rw['body']}}"
+                          },
+                          "errorHandlingOptions": {
+                            "continueOnFailure": {
+                              "value": true
+                            },
+                            "retryOnFailure": {
+                              "value": false
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "name": "step_call_raise_issue_only",
+                        "displayName": "Call Raise Issue Only API",
+                        "type": "PIECE",
+                        "valid": true,
+                        "lastUpdatedDate": "2026-12-23T00:00:00Z",
+                        "settings": {
+                          "pieceName": "@activepieces/piece-http",
+                          "pieceVersion": "0.13.8",
+                          "actionName": "send_request",
+                          "propertySettings": {
+                            "method": {
+                              "type": "MANUAL"
+                            },
+                            "url": {
+                              "type": "MANUAL"
+                            },
+                            "headers": {
+                              "type": "MANUAL"
+                            },
+                            "queryParams": {
+                              "type": "MANUAL"
+                            },
+                            "authType": {
+                              "type": "MANUAL"
+                            },
+                            "authFields": {
+                              "type": "MANUAL"
+                            },
+                            "body_type": {
+                              "type": "MANUAL"
+                            },
+                            "body": {
+                              "type": "MANUAL"
+                            },
+                            "response_is_binary": {
+                              "type": "MANUAL"
+                            },
+                            "use_proxy": {
+                              "type": "MANUAL"
+                            },
+                            "proxy_settings": {
+                              "type": "MANUAL"
+                            },
+                            "timeout": {
+                              "type": "MANUAL"
+                            },
+                            "followRedirects": {
+                              "type": "MANUAL"
+                            },
+                            "failureMode": {
+                              "type": "MANUAL"
+                            }
+                          },
+                          "input": {
+                            "method": "POST",
+                            "url": "{{step_config['backendUrl']}}/raise-issue-only",
+                            "headers": {
+                              "Content-Type": "application/json",
+                              "ngrok-skip-browser-warning": "true",
+                              "User-Agent": "Turing-agent"
+                            },
+                            "queryParams": {},
+                            "authType": "NONE",
+                            "authFields": {},
+                            "body_type": "json",
+                            "body": {
+                              "data": {
+                                "repository": "{{step_config['repoFullName']}}",
+                                "discussion_number": "{{step_config['discussionNumber']}}",
+                                "discussion_title": "{{step_config['discussionTitle']}}",
+                                "discussion_body": "{{step_config['discussionBody']}}",
+                                "discussion_node_id": "{{step_config['discussionNodeId']}}",
+                                "discussion_url": "{{step_config['discussionUrl']}}",
+                                "requester": "{{step_config['commentAuthor']}}"
+                              }
+                            },
+                            "response_is_binary": false,
+                            "use_proxy": false,
+                            "proxy_settings": {},
+                            "timeout": 120,
+                            "followRedirects": false,
+                            "failureMode": "continue_none"
+                          },
+                          "errorHandlingOptions": {
+                            "continueOnFailure": {
+                              "value": false
+                            },
+                            "retryOnFailure": {
+                              "value": false
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            ]
+          }
+        }
+      },
+      "valid": true,
+      "schemaVersion": "29",
+      "notes": []
+    }
+  ],
+  "tags": [],
+  "blogUrl": "",
+  "metadata": {
+    "externalId": "turing-github-events",
+    "managedBy": "plugins/Turing-agent/activepieces"
+  },
+  "author": "Turing-agent",
+  "categories": [],
+  "type": "SHARED",
+  "status": "PUBLISHED"
+}

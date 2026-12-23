@@ -8,8 +8,8 @@
 const { execSync } = require("child_process");
 const readline = require("readline");
 
-const INVITE_WEBHOOK = "https://turing.app.n8n.cloud/webhook/accept-turing-invite";
-const EVENTS_WEBHOOK = "https://turing.app.n8n.cloud/webhook/github-events";
+const INVITE_WEBHOOK = process.env.ACTIVEPIECES_ACCEPT_INVITE_WEBHOOK_URL || "";
+const EVENTS_WEBHOOK = process.env.ACTIVEPIECES_GITHUB_WEBHOOK_URL || "";
 
 function run(cmd, silent = false) {
   try {
@@ -119,31 +119,39 @@ Examples:
   }
 
   // Step 3: Trigger auto-accept webhook
-  console.log("3/4 ⚡ Triggering cloud auto-accept webhook...");
-  try {
-    // Node 18+ has native fetch
-    await fetch(INVITE_WEBHOOK, { method: "POST" });
-    await new Promise((r) => setTimeout(r, 2000));
-    console.log(`    ✓ Invitation accepted! Turing-agent is now an Admin on ${repo}.`);
-  } catch {
-    console.log("    ⚠️ Auto-accept pinged. Verify collaborator acceptance on GitHub.");
+  console.log("3/4 ⚡ Triggering Activepieces auto-accept webhook...");
+  if (!INVITE_WEBHOOK) {
+    console.log("    ℹ ACTIVEPIECES_ACCEPT_INVITE_WEBHOOK_URL not set — skipping auto-accept.");
+  } else {
+    try {
+      // Node 18+ has native fetch
+      await fetch(INVITE_WEBHOOK, { method: "POST" });
+      await new Promise((r) => setTimeout(r, 2000));
+      console.log(`    ✓ Auto-accept webhook invoked for ${repo}.`);
+    } catch {
+      console.log("    ⚠️ Auto-accept pinged. Verify collaborator acceptance on GitHub.");
+    }
   }
 
   // Step 4: Configure Webhook
   console.log("4/4 🔗 Configuring repository webhook for discussion events...");
-  try {
-    const existing = run(`gh api /repos/${repo}/hooks --jq ".[].config.url"`, true) || "";
-    if (existing.includes(EVENTS_WEBHOOK)) {
-      console.log(`    ✓ Webhook already configured for ${EVENTS_WEBHOOK}.`);
-    } else {
-      execSync(
-        `gh api --method POST -H "Accept: application/vnd.github+json" /repos/${repo}/hooks -f name="web" -F "active=true" -F "events[]=discussion" -F "events[]=discussion_comment" -F "config[url]=${EVENTS_WEBHOOK}" -F "config[content_type]=json"`,
-        { stdio: "pipe" }
-      );
-      console.log(`    ✓ Webhook successfully registered (${EVENTS_WEBHOOK}).`);
+  if (!EVENTS_WEBHOOK) {
+    console.log("    ℹ ACTIVEPIECES_GITHUB_WEBHOOK_URL not set — skipping webhook registration.");
+  } else {
+    try {
+      const existing = run(`gh api /repos/${repo}/hooks --jq ".[].config.url"`, true) || "";
+      if (existing.includes(EVENTS_WEBHOOK)) {
+        console.log(`    ✓ Webhook already configured for ${EVENTS_WEBHOOK}.`);
+      } else {
+        execSync(
+          `gh api --method POST -H "Accept: application/vnd.github+json" /repos/${repo}/hooks -f name="web" -F "active=true" -F "events[]=discussion" -F "events[]=discussion_comment" -F "config[url]=${EVENTS_WEBHOOK}" -F "config[content_type]=json"`,
+          { stdio: "pipe" }
+        );
+        console.log(`    ✓ Webhook successfully registered (${EVENTS_WEBHOOK}).`);
+      }
+    } catch (err) {
+      console.log(`    ⚠️ Webhook creation returned: ${err.message}`);
     }
-  } catch (err) {
-    console.log(`    ⚠️ Webhook creation returned: ${err.message}`);
   }
 
   console.log("\n================================================================");

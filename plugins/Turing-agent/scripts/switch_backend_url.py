@@ -1,100 +1,105 @@
 """
 switch_backend_url.py
 =====================
-Switches the backend URL in both local turing-agent-workflow.json
-and n8n Cloud (via MCP) from ngrok to your production deployed URL.
+Switches the Turing-agent FastAPI backend URL across all Activepieces flow
+templates in plugins/Turing-agent/activepieces/flows/ (and optionally syncs
+and republishes them to your self-hosted Activepieces instance).
 
 Usage:
-    python scripts/switch_backend_url.py https://turing-agent-backend.onrender.com
+    python plugins/Turing-agent/scripts/switch_backend_url.py https://turing-agent-backend.onrender.com
+    python plugins/Turing-agent/scripts/switch_backend_url.py https://my-backend.example.com --sync
 """
 
-import sys
-sys.stdout.reconfigure(encoding="utf-8")
-import os
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from __future__ import annotations
+
+import argparse
 import json
-from scripts.n8n_mcp_client import call_mcp
+import re
+import sys
+from pathlib import Path
 
-OLD_DOMAIN = "https://pretended-extinct-antirust.ngrok-free.dev"
+sys.stdout.reconfigure(encoding="utf-8")
 
-def switch_url(new_url: str):
+SCRIPT_DIR = Path(__file__).resolve().parent
+PLUGIN_ROOT = SCRIPT_DIR.parent
+sys.path.insert(0, str(PLUGIN_ROOT))
+
+FLOWS_DIR = PLUGIN_ROOT / "activepieces" / "flows"
+BACKEND_URL_RE = re.compile(
+    r"https?://(?:turing-agent-backend\.onrender\.com|[^\s/'\"`]+\.ngrok-free\.dev)"
+)
+
+
+def _replace_urls(obj, new_url: str, old_url: str | None) -> tuple[object, int]:
+    count = 0
+    if isinstance(obj, str):
+        updated = obj
+        if old_url and old_url in updated:
+            count += updated.count(old_url)
+            updated = updated.replace(old_url, new_url)
+        else:
+            matches = BACKEND_URL_RE.findall(updated)
+            if matches:
+                updated = BACKEND_URL_RE.sub(new_url, updated)
+                count += len(matches)
+        return updated, count
+    if isinstance(obj, list):
+        items = []
+        for item in obj:
+            u, c = _replace_urls(item, new_url, old_url)
+            items.append(u)
+            count += c
+        return items, count
+    if isinstance(obj, dict):
+        result = {}
+        for k, v in obj.items():
+            u, c = _replace_urls(v, new_url, old_url)
+            result[k] = u
+            count += c
+        return result, count
+    return obj, 0
+
+
+def switch_url(new_url: str, old_url: str | None = None, sync: bool = False) -> None:
     new_url = new_url.rstrip("/")
-    workflow_id = "OLD6gJWpGfDPjae2"
+    old_clean = old_url.rstrip("/") if old_url else None
 
-    print(f"Switching backend URL from {OLD_DOMAIN} to {new_url}...")
+    if not FLOWS_DIR.exists():
+        print("Flows directory not found. Generating Activepieces flows first...")
+        from scripts.build_activepieces_flows import build_all
+        build_all(new_url)
+        return
 
-    # 1. Update local file
-    with open("turing-agent-workflow.json", "r", encoding="utf-8") as f:
-        wf = json.load(f)
+    print(f"Switching Turing-agent backend URL in Activepieces flows to {new_url}...")
+    total_updates = 0
+    for flow_path in sorted(FLOWS_DIR.glob("*.json")):
+        data = json.loads(flow_path.read_text(encoding="utf-8"))
+        updated, count = _replace_urls(data, new_url, old_clean)
+        if count > 0:
+            flow_path.write_text(json.dumps(updated, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+            print(f"  ✓ {flow_path.name}: updated {count} reference(s)")
+            total_updates += count
+        else:
+            print(f"  - {flow_path.name}: no changes needed")
 
-    nodes_to_update = []
-    for node in wf["nodes"]:
-        url = node.get("parameters", {}).get("url", "")
-        if OLD_DOMAIN in url:
-            node["parameters"]["url"] = url.replace(OLD_DOMAIN, new_url)
-            nodes_to_update.append(node["name"])
+    print(f"\nUpdated {total_updates} backend URL reference(s) across Activepieces templates.")
 
-    with open("turing-agent-workflow.json", "w", encoding="utf-8") as f:
-        json.dump(wf, f, indent=2, ensure_ascii=False)
-    print(f"Updated {len(nodes_to_update)} nodes in local turing-agent-workflow.json ✓")
+    if sync:
+        import os
+        os.environ["TURING_BACKEND_URL"] = new_url
+        from scripts.sync_activepieces_flows import sync_all
+        print("\nSyncing updated flows to self-hosted Activepieces...")
+        sync_all(publish=True)
 
-    # 2. Update cloud workflow via MCP
-    res = call_mcp("tools/call", {"name": "get_workflow_details", "arguments": {"workflowId": workflow_id}})
-    cloud_wf = json.loads(res["result"]["content"][0]["text"])["workflow"]
-    cloud_nodes = cloud_wf["nodes"]
 
-    operations = []
-    for cn in cloud_nodes:
-        url = cn.get("parameters", {}).get("url", "")
-        name = cn["name"]
-        if OLD_DOMAIN in url:
-            print(f"Found node to update in cloud: {name} -> {url}")
-            cn["parameters"]["url"] = url.replace(OLD_DOMAIN, new_url)
-            operations.append({
-                "type": "updateNodeParameters",
-                "nodeName": name,
-                "parameters": cn["parameters"],
-                "replace": True
-            })
-        elif "ngrok" in url:
-            print(f"Found ngrok node with different domain: {name} -> {url}")
-            # Replace whatever ngrok url with new_url
-            import re
-            new_node_url = re.sub(r"https?://[^\s/]+\.ngrok-free\.dev", new_url, url)
-            cn["parameters"]["url"] = new_node_url
-            operations.append({
-                "type": "updateNodeParameters",
-                "nodeName": name,
-                "parameters": cn["parameters"],
-                "replace": True
-            })
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Switch Turing-agent backend URL in Activepieces flows.")
+    parser.add_argument("new_url", help="New FastAPI backend base URL.")
+    parser.add_argument("--old-url", default=None, help="Explicit previous URL to replace.")
+    parser.add_argument("--sync", action="store_true", help="Also push and publish updated flows to Activepieces.")
+    args = parser.parse_args()
+    switch_url(args.new_url, old_url=args.old_url, sync=args.sync)
 
-    if operations:
-        print(f"Submitting {len(operations)} updates to n8n Cloud...")
-        upd_res = call_mcp("tools/call", {
-            "name": "update_workflow",
-            "arguments": {
-                "workflowId": workflow_id,
-                "operations": operations,
-                "versionName": f"Switch backend to {new_url}",
-                "versionDescription": f"Switched all 7 backend HTTP nodes from ngrok tunnel to production deployment {new_url}"
-            }
-        })
-        print("Update result:", json.dumps(upd_res, indent=2)[:400])
-
-        print("Publishing workflow on n8n Cloud...")
-        pub_res = call_mcp("tools/call", {
-            "name": "publish_workflow",
-            "arguments": {"workflowId": workflow_id}
-        })
-        print("Publish result:", json.dumps(pub_res, indent=2))
-        print(f"\n🎉 Success! n8n Cloud is now connected to {new_url} 24/7!")
-    else:
-        print("No cloud nodes matched old ngrok URL.")
 
 if __name__ == "__main__":
-    if len(sys.argv) < 2:
-        print("Usage: python scripts/switch_backend_url.py <NEW_PRODUCTION_URL>")
-        sys.exit(1)
-    switch_url(sys.argv[1])
-
+    main()

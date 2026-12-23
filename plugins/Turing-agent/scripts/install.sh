@@ -10,8 +10,8 @@
 
 set -e
 
-INVITE_WEBHOOK="https://turing.app.n8n.cloud/webhook/accept-turing-invite"
-EVENTS_WEBHOOK="https://turing.app.n8n.cloud/webhook/github-events"
+INVITE_WEBHOOK="${ACTIVEPIECES_ACCEPT_INVITE_WEBHOOK_URL:-}"
+EVENTS_WEBHOOK="${ACTIVEPIECES_GITHUB_WEBHOOK_URL:-}"
 
 echo "================================================================"
 echo "   🐟 Turing-Agent (powered by TinyFish) Installer"
@@ -76,27 +76,35 @@ else
 fi
 
 # 5. Trigger Instant Auto-Accept Webhook
-echo "3/4 ⚡ Triggering cloud auto-accept webhook..."
-curl -s -X POST "$INVITE_WEBHOOK" > /dev/null || true
-sleep 2
-echo "    ✓ Invitation accepted! Turing-agent is now an Admin on $REPO."
+echo "3/4 ⚡ Triggering Activepieces auto-accept webhook..."
+if [ -n "$INVITE_WEBHOOK" ]; then
+  curl -sfS -X POST -m 30 "$INVITE_WEBHOOK" > /dev/null || echo "    ⚠️ Auto-accept webhook returned an error."
+  sleep 2
+  echo "    ✓ Auto-accept webhook invoked for $REPO."
+else
+  echo "    ℹ ACTIVEPIECES_ACCEPT_INVITE_WEBHOOK_URL not set — skipping auto-accept."
+fi
 
 # 6. Register GitHub Events Webhook
 echo "4/4 🔗 Configuring repository webhook for discussion events..."
-EXISTING_HOOKS=$(gh api "/repos/$REPO/hooks" --jq ".[].config.url" 2>/dev/null || true)
-if echo "$EXISTING_HOOKS" | grep -q "$EVENTS_WEBHOOK"; then
-  echo "    ✓ Webhook already configured for $EVENTS_WEBHOOK."
+if [ -z "$EVENTS_WEBHOOK" ]; then
+  echo "    ℹ ACTIVEPIECES_GITHUB_WEBHOOK_URL not set — skipping webhook registration."
 else
-  gh api --method POST \
-    -H "Accept: application/vnd.github+json" \
-    "/repos/$REPO/hooks" \
-    -f name="web" \
-    -F "active=true" \
-    -F "events[]=discussion" \
-    -F "events[]=discussion_comment" \
-    -F "config[url]=$EVENTS_WEBHOOK" \
-    -F "config[content_type]=json" > /dev/null
-  echo "    ✓ Webhook successfully registered ($EVENTS_WEBHOOK)."
+  EXISTING_HOOKS=$(gh api "/repos/$REPO/hooks" --jq ".[].config.url" 2>/dev/null || true)
+  if echo "$EXISTING_HOOKS" | grep -q "$EVENTS_WEBHOOK"; then
+    echo "    ✓ Webhook already configured for $EVENTS_WEBHOOK."
+  else
+    gh api --method POST \
+      -H "Accept: application/vnd.github+json" \
+      "/repos/$REPO/hooks" \
+      -f name="web" \
+      -F "active=true" \
+      -F "events[]=discussion" \
+      -F "events[]=discussion_comment" \
+      -F "config[url]=$EVENTS_WEBHOOK" \
+      -F "config[content_type]=json" > /dev/null
+    echo "    ✓ Webhook successfully registered ($EVENTS_WEBHOOK)."
+  fi
 fi
 
 echo "================================================================"

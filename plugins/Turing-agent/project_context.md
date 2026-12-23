@@ -4,7 +4,7 @@
 
 **Turing-Agent** (powered by **TinyFish**) is an autonomous GitHub QA maintainer, code repair agent, and repository intelligence system. It acts as an autonomous collaborator for open-source repositories (specifically demonstrated on [`Turing-agent/Turing-agent`](https://github.com/Turing-agent/Turing-agent)) and integrates with **Jira Software** for enterprise ticket triage.
 
-Operating via **GitHub Webhooks**, **Jira Webhooks**, an **n8n Orchestration Pipeline**, and a **FastAPI backend** (`main.py`), Turing-Agent automates the entire lifecycle of bug management:
+Operating via **GitHub Webhooks**, **Jira Webhooks**, a self-hosted **Activepieces Orchestration Engine** (unlimited executions, replacing n8n Cloud), and a **FastAPI backend** (`main.py`), Turing-Agent automates the entire lifecycle of bug management:
 1. **Instant Acknowledgment**: Reacts with `EYES` (`👀`) on new discussion posts immediately.
 2. **Immediate Maintainer Review**: Validates bug reports without requiring human prompts like *"Hi Turing, please validate"*.
 3. **Repository Cross-Issue Intelligence**: Uses **TinyFish Web Fetch & Agent APIs** to scrape open and closed issues, pull requests, commits, and discussions across the repository to correlate impacted components and scope the fix.
@@ -32,7 +32,7 @@ flowchart TD
         J2[Comment: RW / approved / Hi Turing]
     end
 
-    subgraph n8n ["n8n Orchestration Engine (Cloud)"]
+    subgraph Activepieces ["Activepieces Orchestration Engine (Self-Hosted v0.95.0)"]
         B[GitHub Trigger / Webhook Intake]
         R{Route by Event Switch}
         B --> R
@@ -257,8 +257,10 @@ flowchart TD
 || [`frontend/src/components/GitHubAuthModal.jsx`](file:///c:/Users/yashk/Desktop/TinyFish/Turing-agent/frontend/src/components/GitHubAuthModal.jsx) | GitHub Auth Modal | OAuth authentication flow for GitHub token access. |
 || [`requirements.txt`](file:///c:/Users/yashk/Desktop/TinyFish/Turing-agent/requirements.txt) | Python Dependencies | FastAPI, Uvicorn, Requests, Groq, OpenCV, Pydantic, Dotenv, Docker. |
 || [`.env`](file:///c:/Users/yashk/Desktop/TinyFish/Turing-agent/.env) | Environment Secrets | API keys and tokens (Groq, TinyFish, GitHub, Jira). |
-|| [`turing-agent-workflow.json`](file:///c:/Users/yashk/Desktop/TinyFish/Turing-agent/turing-agent-workflow.json) | n8n Template (Discussions) | Local JSON export of the GitHub Discussions AI QA Bot workflow. |
-|| [`accept-turing-invite-workflow.json`](file:///c:/Users/yashk/Desktop/TinyFish/Turing-agent/accept-turing-invite-workflow.json) | n8n Template (Invites) | Workflow to auto-accept repository invitations. |
+|| [`activepieces/docker-compose.yml`](activepieces/docker-compose.yml) | Activepieces Stack | Self-hosted Activepieces v0.95.0 (`app`, `worker`, `postgres`, `redis`) providing unlimited workflow executions. |
+|| [`activepieces/flows/`](activepieces/flows/) | Activepieces Flows | Importable `schemaVersion: "29"` templates (`turing-github-events.json`, `turing-jira-events.json`, `turing-keep-alive.json`, `turing-accept-invite.json`). |
+|| [`turing-agent-workflow.json`](turing-agent-workflow.json) | Legacy n8n Export (Reference) | Archived n8n export replaced by `activepieces/flows/turing-github-events.json`. |
+|| [`accept-turing-invite-workflow.json`](accept-turing-invite-workflow.json) | Legacy n8n Export (Reference) | Archived n8n export replaced by `activepieces/flows/turing-accept-invite.json`. |
 
 ---
 
@@ -519,38 +521,20 @@ Performs semantic regression analysis to identify the guilty commit.
 
 ---
 
-## 7. Operational Workflow in n8n
+## 7. Operational Workflow in Activepieces
 
-The active n8n workflow **`GitHub Discussions AI QA Bot`** (`OLD6gJWpGfDPjae2`) runs with the following trigger and nodes:
+Self-hosted **Activepieces Community Edition (`v0.95.0`)** replaces n8n Cloud so workflow executions are unlimited. All 4 flows live in `plugins/Turing-agent/activepieces/flows/` and are synced/published via `python scripts/sync_activepieces_flows.py`:
 
-- **Triggers**:
-  - `GitHub Discussion Events` (webhook on discussion and comment events).
-  - `GitHub Webhook (Direct URL)` (`https://turing.app.n8n.cloud/webhook/github-events`).
-
-- **Routing Switch (`Route by Event`)**:
-  - `New Bug Report`: `x-github-event == "discussion"` && `action == "created"`
-    → `Acknowledge Discussion with Eyes`
-    → `Triage Discussion with TinyFish`
-    → `Post Turing Validation Comment`
-    → `Post TinyFish Correlation Report` (replied under validation comment)
-  - `Turing Chat`: `x-github-event == "discussion_comment"` && comment mentions "Turing"
-    → `Acknowledge with Eyes Reaction`
-    → `Turing AI Agent` (LangChain + OpenAI Model)
-    → `Post AI Reply to Discussion`
-  - `Maintainer Approval`: comment contains `approved` by owner/member/collaborator
-    → `Acknowledge with Eyes Reaction`
-    → `Create Repository Issue`
-    → `Get Default Branch Ref`
-    → `Get Base Commit`
-    → `Call Resolve Issue API`
-    → `Apply Changes & Build Tree`
-    → `Create Real Commit`
-    → `Create Feature Branch`
-    → `Open Pull Request`
-    → `Post PR Created Comment`
-  - `RW Command`: comment contains `RW` by maintainer
-    → `Call Consolidate Discussion API`
-    → `Patch GitHub Issue`
+- **`Turing-Agent: GitHub Events`** (`turing-github-events.json`):
+  - **Trigger**: `catch_webhook` (`<ACTIVEPIECES_URL>/api/v1/webhooks/<flowId>`).
+  - **Routing (`step_route_by_event`, `EXECUTE_ALL_MATCH`)**:
+    - `New Bug Report`: `discussion.created` → `EYES` reaction → `POST /triage-discussion` → validation comment → threaded RepoOwl context correlation reply.
+    - `Turing Chat`: `discussion_comment.created` mentioning `Turing` (non-bot, no `approved`) → `EYES` reaction → `POST /chat-turing` → threaded reply.
+    - `Maintainer Approval`: `approved` by `OWNER`/`MEMBER`/`COLLABORATOR` → `EYES` reaction → `POST /check-discussion-issue` → reuse issue or `POST /consolidate-discussion` + create issue → `POST /resolve-issue` → open PR → update progress comment.
+    - `RW Command`: `\bRW\b` by `OWNER`/`MEMBER`/`COLLABORATOR` → `EYES` reaction → `POST /check-discussion-issue` → already-raised notice or `POST /raise-issue-only`.
+- **`Turing-Agent: Jira Events Bridge`** (`turing-jira-events.json`): forwards Jira webhook payloads to `POST /jira/webhook`.
+- **`Turing-Agent: Backend Keep-Alive`** (`turing-keep-alive.json`): pings `GET {TURING_BACKEND_URL}/` every 10 minutes.
+- **`Turing-Agent: Accept Collaborator Invites`** (`turing-accept-invite.json`): `/sync` webhook accepting pending GitHub collaborator invitations and returning JSON via `return_response`.
 
 ---
 

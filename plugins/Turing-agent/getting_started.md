@@ -86,7 +86,7 @@ To make Turing-Agent run 100% autonomously in the cloud without requiring your c
    - `GITHUB_TOKEN`: Your GitHub token
    - `TINYFISH_MOCK`: `false`
 6. Copy your production URL (e.g., `https://turing-backend.onrender.com`).
-7. In your n8n workflow (`turing-agent-workflow.json`), replace `https://pretended-extinct-antirust.ngrok-free.dev` with your Render URL (or set `TURING_BACKEND_URL`).
+7. Run self-hosted **Activepieces** (`activepieces/setup.ps1` or `activepieces/setup.sh`), set `TURING_BACKEND_URL` in `activepieces/.env`, and run `python scripts/sync_activepieces_flows.py` (or `python scripts/switch_backend_url.py https://your-render-url --sync`).
 
 Now Turing functions 24/7 in the cloud across all repositories without any local machine running!
 
@@ -157,12 +157,12 @@ gh api --method PUT \
   "/repos/OWNER/REPO/collaborators/Turing-agent" \
   -f permission=admin
 
-# 2. Trigger instant acceptance webhook
+# 2. Trigger instant acceptance webhook (use the /sync URL printed by sync_activepieces_flows.py)
 # Windows PowerShell:
-Invoke-RestMethod -Uri "https://turing.app.n8n.cloud/webhook/accept-turing-invite" -Method Post
+Invoke-RestMethod -Uri "$env:ACTIVEPIECES_ACCEPT_INVITE_WEBHOOK_URL" -Method Post
 
 # Bash / Linux / macOS:
-curl -s -X POST "https://turing.app.n8n.cloud/webhook/accept-turing-invite"
+curl -s -X POST "$ACTIVEPIECES_ACCEPT_INVITE_WEBHOOK_URL"
 ```
 
 #### Step 3: Register the GitHub Webhook
@@ -174,7 +174,7 @@ gh api --method POST \
   -F "active=true" \
   -F "events[]=discussion" \
   -F "events[]=discussion_comment" \
-  -F "config[url]=https://turing.app.n8n.cloud/webhook/github-events" \
+  -F "config[url]=$ACTIVEPIECES_GITHUB_WEBHOOK_URL" \
   -F "config[content_type]=json"
 ```
 
@@ -216,17 +216,20 @@ Contributors can interact live with Turing by commenting in the discussion. The 
 
 ---
 
-## 🛠️ 4. n8n Workflow Reference
+## 🛠️ 4. Activepieces Workflow Reference (Unlimited Executions)
 
-The repository includes preconfigured, production-ready n8n workflow templates:
-- [`turing-agent-workflow.json`](turing-agent-workflow.json): Main pipeline handling discussion webhooks, eyes reactions, `/triage-discussion`, `/chat-turing`, and `/resolve-issue`.
-- [`accept-turing-invite-workflow.json`](accept-turing-invite-workflow.json): On-demand webhook endpoint (`/webhook/accept-turing-invite`) accepting repository invitations using `Turing-agent`'s credentials.
+Workflow orchestration has migrated from n8n Cloud to self-hosted **Activepieces Community Edition (`v0.95.0`)** inside [`activepieces/`](activepieces/README.md):
+- [`activepieces/flows/turing-github-events.json`](activepieces/flows/turing-github-events.json): 4-branch `EXECUTE_ALL_MATCH` router handling discussion creation, `@Turing` chat, maintainer `approved` PR resolution, and `RW` issue creation.
+- [`activepieces/flows/turing-jira-events.json`](activepieces/flows/turing-jira-events.json): Jira webhook bridge forwarding to `/jira/webhook`.
+- [`activepieces/flows/turing-keep-alive.json`](activepieces/flows/turing-keep-alive.json): 10-minute keep-alive schedule pinging the backend.
+- [`activepieces/flows/turing-accept-invite.json`](activepieces/flows/turing-accept-invite.json): Synchronous `/sync` webhook accepting pending GitHub collaborator invitations.
 
-To import or update in your n8n workspace:
-1. Open n8n Cloud or self-hosted instance.
-2. Select **Workflows** -> **Import from File**.
-3. Select `turing-agent-workflow.json`.
-4. Ensure your GitHub credential and HTTP Request endpoints point to your ngrok tunnel URL.
+To start Activepieces and publish all 4 flows:
+1. Run `.\setup.ps1` (Windows) or `./setup.sh` (Linux/macOS) in `plugins/Turing-agent/activepieces/`.
+2. Open `http://localhost:8080`, create your admin account, and add `ACTIVEPIECES_EMAIL`, `ACTIVEPIECES_PASSWORD`, and `GITHUB_TOKEN` to `activepieces/.env`.
+3. Run `python scripts/sync_activepieces_flows.py` to import, publish, and print all live webhook URLs.
+
+*(Legacy n8n exports `turing-agent-workflow.json` and `accept-turing-invite-workflow.json` remain in the folder temporarily as reference.)*
 
 ---
 

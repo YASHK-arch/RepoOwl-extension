@@ -55,8 +55,15 @@
       ],
       "config_env": [
         "TURING_BACKEND_URL",
-        "TURING_WEBHOOK_SECRET"
+        "TURING_WEBHOOK_SECRET",
+        "ACTIVEPIECES_GITHUB_WEBHOOK_URL"
       ],
+      "workflow_manager": {
+        "engine": "activepieces",
+        "version": "0.95.0",
+        "compose_path": "plugins/Turing-agent/activepieces/docker-compose.yml",
+        "flows_dir": "plugins/Turing-agent/activepieces/flows"
+      },
       "contract": {
         "comment_marker": "<!-- turing-bot -->",
         "reads_core_marker": "<!-- repoowl-analysis -->",

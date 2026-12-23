@@ -10,11 +10,12 @@
 #        invite_turing
 # ==============================================================================
 
-# Configure your n8n Production Webhook URL (or set via environment variable)
-TURING_N8N_INVITE_WEBHOOK="${TURING_N8N_INVITE_WEBHOOK:-https://turing.app.n8n.cloud/webhook/accept-turing-invite}"
+# Configure your Activepieces Accept-Invite sync Webhook URL via environment variable:
+#   http://localhost:8080/api/v1/webhooks/<flowId>/sync
+TURING_INVITE_WEBHOOK="${ACTIVEPIECES_ACCEPT_INVITE_WEBHOOK_URL:-${TURING_INVITE_WEBHOOK:-}}"
 
 invite_turing() {
-  local webhook_url="${1:-$TURING_N8N_INVITE_WEBHOOK}"
+  local webhook_url="${1:-$TURING_INVITE_WEBHOOK}"
 
   # 1. Verify GitHub CLI (gh) availability
   if ! command -v gh &> /dev/null; then
@@ -55,15 +56,14 @@ invite_turing() {
     echo "⚡ [Turing-Agent] Collaborator invitation dispatched. Triggering instant auto-accept..."
   fi
 
-  # 4. Ping your n8n webhook to force instant acceptance
-  if [ "$webhook_url" != "https://your-n8n-instance.com/webhook/accept-turing-invite" ]; then
-    curl -s -m 10 "$webhook_url" > /dev/null
+  # 4. Ping your Activepieces /sync webhook to force instant acceptance
+  if [ -n "$webhook_url" ]; then
+    curl -sfS -X POST -m 30 "$webhook_url" > /dev/null
+    echo "✅ [Turing-Agent] Auto-accept webhook triggered for $repo."
   else
-    echo "⚠️ Note: TURING_N8N_INVITE_WEBHOOK is set to default template URL."
-    echo "   Update the webhook URL in scripts/invite_turing.sh or export TURING_N8N_INVITE_WEBHOOK."
+    echo "⚠️ Note: ACTIVEPIECES_ACCEPT_INVITE_WEBHOOK_URL (or TURING_INVITE_WEBHOOK) is not set."
+    echo "   Run python3 plugins/Turing-agent/scripts/sync_activepieces_flows.py and export the printed /sync webhook URL."
   fi
-
-  echo "✅ [Turing-Agent] Turing-agent has accepted the invitation and is now an Admin on $repo!"
 }
 
 # If executed directly as a script (instead of sourced)

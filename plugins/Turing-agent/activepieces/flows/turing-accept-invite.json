@@ -1,0 +1,114 @@
+{
+  "name": "Turing-Agent: Accept Collaborator Invites",
+  "summary": "Checks pending GitHub collaborator invitations and accepts them (call via /sync URL).",
+  "description": "Activepieces port of accept-turing-invite-workflow.json.",
+  "pieces": [
+    "@activepieces/piece-webhook"
+  ],
+  "flows": [
+    {
+      "displayName": "Turing-Agent: Accept Collaborator Invites",
+      "trigger": {
+        "name": "trigger",
+        "displayName": "Accept Turing Invite Webhook (/sync)",
+        "type": "PIECE_TRIGGER",
+        "valid": true,
+        "lastUpdatedDate": "2026-12-23T00:00:00Z",
+        "settings": {
+          "pieceName": "@activepieces/piece-webhook",
+          "pieceVersion": "0.3.1",
+          "triggerName": "catch_webhook",
+          "propertySettings": {
+            "authType": {
+              "type": "MANUAL"
+            },
+            "authFields": {
+              "type": "MANUAL"
+            }
+          },
+          "input": {
+            "authType": "none",
+            "authFields": {}
+          }
+        },
+        "nextAction": {
+          "name": "step_accept_invites",
+          "displayName": "Fetch & Accept Pending Invitations",
+          "type": "CODE",
+          "valid": true,
+          "lastUpdatedDate": "2026-12-23T00:00:00Z",
+          "settings": {
+            "sourceCode": {
+              "packageJson": "{}",
+              "code": "export const code = async (inputs) => {\n  const envToken =\n    (typeof process !== 'undefined' && process.env && process.env.GITHUB_TOKEN) || '';\n  const token = String(inputs.githubToken || envToken || '').trim();\n  if (!token || token === 'YOUR_GITHUB_TOKEN') {\n    return {\n      status: 'error',\n      acceptedCount: 0,\n      message: 'GITHUB_TOKEN is not configured in Activepieces flow config.',\n    };\n  }\n\n  const headers = {\n    Accept: 'application/vnd.github+json',\n    Authorization: `Bearer ${token}`,\n    'X-GitHub-Api-Version': '2022-11-28',\n    'User-Agent': 'Turing-agent',\n  };\n\n  const listResp = await fetch('https://api.github.com/user/repository_invitations', { headers });\n  if (!listResp.ok) {\n    return {\n      status: 'error',\n      acceptedCount: 0,\n      httpStatus: listResp.status,\n      message: `Failed to fetch invitations (${listResp.status}).`,\n    };\n  }\n\n  const invites = await listResp.json();\n  if (!Array.isArray(invites) || invites.length === 0) {\n    return {\n      status: 'idle',\n      acceptedCount: 0,\n      message: 'No pending collaborator invitations found for Turing-agent.',\n    };\n  }\n\n  const accepted = [];\n  const failed = [];\n  for (const inv of invites) {\n    if (!inv || !inv.id) continue;\n    const patchResp = await fetch(`https://api.github.com/user/repository_invitations/${inv.id}`, {\n      method: 'PATCH',\n      headers,\n    });\n    if (patchResp.ok || patchResp.status === 204) {\n      accepted.push({\n        id: inv.id,\n        repository: inv.repository && inv.repository.full_name,\n      });\n    } else {\n      failed.push({\n        id: inv.id,\n        repository: inv.repository && inv.repository.full_name,\n        httpStatus: patchResp.status,\n      });\n    }\n  }\n\n  if (accepted.length === 0 && failed.length > 0) {\n    return {\n      status: 'error',\n      acceptedCount: 0,\n      failed,\n      message: 'Failed to accept pending invitations.',\n    };\n  }\n\n  return {\n    status: 'success',\n    acceptedCount: accepted.length,\n    invitationId: accepted[0] ? accepted[0].id : null,\n    accepted,\n    failed,\n    message: `Turing-agent accepted ${accepted.length} pending repository invitation(s)!`,\n  };\n};\n"
+            },
+            "input": {
+              "githubToken": "YOUR_GITHUB_TOKEN"
+            },
+            "errorHandlingOptions": {
+              "continueOnFailure": {
+                "value": false
+              },
+              "retryOnFailure": {
+                "value": false
+              }
+            }
+          },
+          "nextAction": {
+            "name": "step_return_response",
+            "displayName": "Return JSON Response",
+            "type": "PIECE",
+            "valid": true,
+            "lastUpdatedDate": "2026-12-23T00:00:00Z",
+            "settings": {
+              "pieceName": "@activepieces/piece-webhook",
+              "pieceVersion": "0.3.1",
+              "actionName": "return_response",
+              "propertySettings": {
+                "responseType": {
+                  "type": "MANUAL"
+                },
+                "fields": {
+                  "type": "MANUAL"
+                },
+                "respond": {
+                  "type": "MANUAL"
+                }
+              },
+              "input": {
+                "responseType": "json",
+                "fields": {
+                  "status": 200,
+                  "headers": {},
+                  "body": "{{step_accept_invites}}"
+                },
+                "respond": "stop"
+              },
+              "errorHandlingOptions": {
+                "continueOnFailure": {
+                  "value": false
+                },
+                "retryOnFailure": {
+                  "value": false
+                }
+              }
+            }
+          }
+        }
+      },
+      "valid": true,
+      "schemaVersion": "29",
+      "notes": []
+    }
+  ],
+  "tags": [],
+  "blogUrl": "",
+  "metadata": {
+    "externalId": "turing-accept-invite",
+    "managedBy": "plugins/Turing-agent/activepieces"
+  },
+  "author": "Turing-agent",
+  "categories": [],
+  "type": "SHARED",
+  "status": "PUBLISHED"
+}
