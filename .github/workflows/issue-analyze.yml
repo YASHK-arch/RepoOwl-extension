@@ -37,3 +37,42 @@ jobs:
           # Only set on issues.opened - empty string on schedule/dispatch
           ISSUE_NUMBER: ${{ github.event.issue.number }}
         run: node .github/scripts/analyze-issue.js
+      - name: Assign issue author after successful analysis
+        if: github.event_name == 'issues' && github.event.action == 'opened'
+        uses: actions/github-script@v9
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const issueNumber = context.payload.issue.number;
+            const { data: issue } = await github.rest.issues.get({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: issueNumber,
+            });
+
+            const exclusionLabels = ['needs-triage', 'spam', 'duplicate'];
+            const labels = issue.labels.map(label => label.name.toLowerCase());
+
+            if (labels.some(label => exclusionLabels.includes(label))) {
+              core.info(`Issue #${issueNumber} has an exclusion label. Skipping assignment.`);
+              return;
+            }
+
+            const author = issue.user.login;
+            const alreadyAssigned = issue.assignees.some(
+              assignee => assignee.login === author
+            );
+
+            if (alreadyAssigned) {
+              core.info(`Author @${author} is already assigned.`);
+              return;
+            }
+
+            await github.rest.issues.addAssignees({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: issueNumber,
+              assignees: [author],
+            });
+
+            core.info(`Successfully assigned issue #${issueNumber} to @${author}.`);
