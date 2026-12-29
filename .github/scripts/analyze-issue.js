@@ -167,31 +167,46 @@ function getLabelColor(str) {
 }
 
 async function addContextualLabels(repo, issue, analysis) {
-  if (!analysis.contextual_labels || !Array.isArray(analysis.contextual_labels) || analysis.contextual_labels.length === 0) {
+  const labels = Array.isArray(analysis.contextual_labels)
+    ? [...analysis.contextual_labels]
+    : [];
+  if (analysis.is_duplicate && !labels.includes('duplicate')) {
+    labels.push('duplicate');
+  }
+  if (labels.length === 0) {
     return;
   }
 
-  for (const label of analysis.contextual_labels) {
+  for (const label of labels) {
     const color = getLabelColor(label);
-    const labelUrl = `https://api.github.com/repos/${repo}/labels`;
-    await fetch(labelUrl, {
+    const labelUrl = `https://api.github.com/repos/${repo}/labels/${encodeURIComponent(label)}`;
+    const existingLabel = await fetch(labelUrl, { headers: ghHeaders() });
+    if (existingLabel.ok) continue;
+    if (existingLabel.status !== 404) {
+      throw new Error(`Failed to check label "${label}": ${await existingLabel.text()}`);
+    }
+
+    const createLabel = await fetch(`https://api.github.com/repos/${repo}/labels`, {
       method: 'POST',
       headers: ghHeaders(),
-      body: JSON.stringify({ name: label, color: color })
+      body: JSON.stringify({ name: label, color })
     });
+    if (!createLabel.ok) {
+      throw new Error(`Failed to create label "${label}": ${await createLabel.text()}`);
+    }
   }
 
   const url = `https://api.github.com/repos/${repo}/issues/${issue.number}/labels`;
   const res = await fetch(url, {
     method: 'POST',
     headers: ghHeaders(),
-    body: JSON.stringify({ labels: analysis.contextual_labels })
+    body: JSON.stringify({ labels })
   });
   if (!res.ok) {
-    console.warn(`  - Failed to add labels to issue #${issue.number}: ${await res.text()}`);
-  } else {
-    console.log(`  - Added labels: ${analysis.contextual_labels.join(', ')}`);
+    throw new Error(`Failed to add labels to issue #${issue.number}: ${await res.text()}`);
   }
+
+  console.log(`  - Added labels: ${labels.join(', ')}`);
 }
 
 async function postAnalysisComment(repo, issue, analysis) {
@@ -361,7 +376,7 @@ async function run() {
       'RepoOwl Issue Analyzer: Missing required secrets (GROQ_API_KEY, GITHUB_TOKEN, SUPABASE_URL, SUPABASE_ANON_KEY).\n' +
       'Please configure these in your repository secrets. Skipping analysis.'
     );
-    process.exit(0);
+    process.exit(1);
   }
 
   const repo = REPOSITORY;
@@ -407,6 +422,7 @@ async function run() {
 
   // Analyze each pending issue
   let analyzedCount = 0;
+  let targetIssueAnalyzed = false;
   let duplicateCount = 0;
 
   const fileTree = await fetchRepoFileTree(repo);
@@ -421,6 +437,10 @@ async function run() {
       await postAnalysisComment(repo, issue, analysis);
 
       analyzedCount++;
+
+      if (ISSUE_NUMBER && issue.number === Number(ISSUE_NUMBER)) {
+        targetIssueAnalyzed = true;
+      }
       if (analysis.is_duplicate) duplicateCount++;
 
       await delay(DELAY_MS);
@@ -429,7 +449,10 @@ async function run() {
       // Continue with remaining issues rather than aborting the whole run
     }
   }
-
+  if (ISSUE_NUMBER && !targetIssueAnalyzed) {
+    console.error(`Analysis failed for newly opened issue #${ISSUE_NUMBER}.`);
+    process.exitCode = 1;
+  }
   // Update global registry stats
   try {
     const totalInDb = (await getAlreadyAnalyzedIssueNumbers(repo)).size;
