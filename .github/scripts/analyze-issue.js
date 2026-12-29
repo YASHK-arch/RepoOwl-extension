@@ -167,31 +167,46 @@ function getLabelColor(str) {
 }
 
 async function addContextualLabels(repo, issue, analysis) {
-  if (!analysis.contextual_labels || !Array.isArray(analysis.contextual_labels) || analysis.contextual_labels.length === 0) {
+  const labels = Array.isArray(analysis.contextual_labels)
+    ? [...analysis.contextual_labels]
+    : [];
+  if (analysis.is_duplicate && !labels.includes('duplicate')) {
+    labels.push('duplicate');
+  }
+  if (labels.length === 0) {
     return;
   }
 
-  for (const label of analysis.contextual_labels) {
+  for (const label of labels) {
     const color = getLabelColor(label);
-    const labelUrl = `https://api.github.com/repos/${repo}/labels`;
-    await fetch(labelUrl, {
+    const labelUrl = `https://api.github.com/repos/${repo}/labels/${encodeURIComponent(label)}`;
+    const existingLabel = await fetch(labelUrl, { headers: ghHeaders() });
+    if (existingLabel.ok) continue;
+    if (existingLabel.status !== 404) {
+      throw new Error(`Failed to check label "${label}": ${await existingLabel.text()}`);
+    }
+
+    const createLabel = await fetch(`https://api.github.com/repos/${repo}/labels`, {
       method: 'POST',
       headers: ghHeaders(),
-      body: JSON.stringify({ name: label, color: color })
+      body: JSON.stringify({ name: label, color })
     });
+    if (!createLabel.ok) {
+      throw new Error(`Failed to create label "${label}": ${await createLabel.text()}`);
+    }
   }
 
   const url = `https://api.github.com/repos/${repo}/issues/${issue.number}/labels`;
   const res = await fetch(url, {
     method: 'POST',
     headers: ghHeaders(),
-    body: JSON.stringify({ labels: analysis.contextual_labels })
+    body: JSON.stringify({ labels })
   });
   if (!res.ok) {
-  throw new Error(`Failed to add labels to issue #${issue.number}: ${await res.text()}`);
+    throw new Error(`Failed to add labels to issue #${issue.number}: ${await res.text()}`);
   }
 
-  console.log(`  - Added labels: ${analysis.contextual_labels.join(', ')}`);
+  console.log(`  - Added labels: ${labels.join(', ')}`);
 }
 
 async function postAnalysisComment(repo, issue, analysis) {
